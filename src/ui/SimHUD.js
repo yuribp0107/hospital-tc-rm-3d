@@ -1,0 +1,2189 @@
+// SimHUD.js — Interfaz clínica estilo Roblox para Hospital TC & RM 3.0T Bloques
+import { CT_CASES, ORIENTATIONS, ACCESSORIES, DIFFICULTY_MODES, SFOV_OPTIONS, computeDoseMetrics } from '../sim/CTCases.js';
+import { renderScout, renderAxialResult, hitTestScout, applyScoutDrag, getScoutBoxGeometry, setCustomScoutImage } from '../sim/ScoutRenderer.js';
+import { MRI_SIM_URLS, MRI_COILS } from '../sim/MRIBridge.js';
+import { MRI_COIL_CATALOG, MRI_CASES, getLaserAnatomicalRegion } from '../sim/MRICases.js';
+import {
+  MRI_PLAN_CASES,
+  renderTriplanarLocalizer,
+  hitTestMRIPlane,
+  applyMRIPlaneDrag,
+  getPlaneHoverNorm,
+  computeCoverageMm,
+  renderMRIResultSlice,
+  setCustomMRIPlaneImage,
+} from '../sim/MRIPlannerRenderer.js';
+
+const KV_OPTIONS = [80, 100, 120, 140];
+const SLICE_OPTIONS = [1.0, 1.5, 3.0, 5.0];
+
+const MRI_COIL_CHIPS = [
+  { id: 'head', label: 'Cabeza' },
+  { id: 'body', label: 'Cuerpo/Pelvis' },
+  { id: 'knee', label: 'Rodilla' },
+  { id: 'spine', label: 'Columna' },
+  { id: 'shoulder', label: 'Hombro' },
+];
+
+const PHASE_LABELS = {
+  none: 'Sin contraste',
+  arterial: 'Arterial',
+  portal: 'Portal',
+};
+
+const SOMATOTYPE_META = {
+  pediatric: { label: '👶 Pediátrico', badge: '👶 Ped', cls: 'tag-pediatric', miniCls: 'b-pediatric' },
+  bariatric: { label: '⚖️ Bariátrico', badge: '⚖️ Bar', cls: 'tag-bariatric', miniCls: 'b-bariatric' },
+  elderly: { label: '👴 Adulto Mayor', badge: '👴 Mayor', cls: 'tag-elderly', miniCls: '' },
+  standard: null,
+};
+
+const MODE_FALLBACKS = {
+  free: { label: 'Práctica Libre', short: '🟢 Práctica Libre', desc: 'Sin reloj · Aprende a tu ritmo (×1.0)' },
+  residente: { label: 'Guardia Residente', short: '🟡 Guardia Residente', desc: 'Reloj estándar · +35% monedas y XP' },
+  urgencia: { label: 'Guardia Urgencia', short: '🔴 Guardia Urgencia', desc: 'Reloj al 65% · +75% monedas y XP' },
+};
+
+function getModeInfo(modeKey) {
+  const key = modeKey && MODE_FALLBACKS[modeKey] ? modeKey : 'free';
+  const cfg = DIFFICULTY_MODES?.[key];
+  const fb = MODE_FALLBACKS[key];
+  const label = cfg?.label || fb.label;
+  const icon = key === 'urgencia' ? '🔴' : key === 'residente' ? '🟡' : '🟢';
+  const mult = cfg?.rewardMultiplier ?? cfg?.coinMultiplier ?? cfg?.scoreMultiplier ?? null;
+  const desc = cfg?.description || (mult ? `${fb.desc.split('·')[0].trim()} · ×${mult}` : fb.desc);
+  return { key, label, short: `${icon} ${label}`, desc };
+}
+
+function formatTimer(sec) {
+  const s = Math.max(0, Math.ceil(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+}
+
+function formatNum(n, dec = 1) {
+  return Number.isFinite(n) ? n.toFixed(dec) : '—';
+}
+
+export class SimHUD {
+  constructor(root, {
+    input,
+    audio,
+    touchCtl,
+    onSelectCase,
+    onSelectDifficulty,
+    onToggleLabCoat,
+    onAcceptOrder,
+    onStateChange,
+    onCameraPreset,
+    onToggleGantryTransparent,
+    onConfirmGantry,
+    onAcquireScout,
+    onAcquireCT,
+    onRetry,
+    onNextCase,
+    onCloseStation,
+    onSelectMRICoil,
+    onSelectMRITab,
+    onTeleportWing,
+    onOpenMRI,
+    onMRIPosChange,
+    onMRICameraPreset,
+    onToggleMagnetTransparent,
+    onMRISelectCase,
+    onMRITransferIsocenter,
+    onMRIEvaluate,
+    onMRIRetry,
+    onMRINextCase,
+    onMRIPlanChange,
+    onMRIPlanSelectCase,
+    onMRIPlanReset,
+    onMRIPlanAcquire,
+    onMRIPlanRetry,
+    onMRIPlanNextCase,
+  }) {
+    this.root = root || document.getElementById('hud');
+    this.input = input;
+    this.audio = audio;
+    this.touchCtl = touchCtl;
+    this.cb = {
+      onSelectCase,
+      onSelectDifficulty,
+      onToggleLabCoat,
+      onAcceptOrder,
+      onStateChange,
+      onCameraPreset,
+      onToggleGantryTransparent,
+      onConfirmGantry,
+      onAcquireScout,
+      onAcquireCT,
+      onRetry,
+      onNextCase,
+      onCloseStation,
+      onSelectMRICoil,
+      onSelectMRITab,
+      onTeleportWing,
+      onOpenMRI,
+      onMRIPosChange,
+      onMRICameraPreset,
+      onToggleMagnetTransparent,
+      onMRISelectCase,
+      onMRITransferIsocenter,
+      onMRIEvaluate,
+      onMRIRetry,
+      onMRINextCase,
+      onMRIPlanChange,
+      onMRIPlanSelectCase,
+      onMRIPlanReset,
+      onMRIPlanAcquire,
+      onMRIPlanRetry,
+      onMRIPlanNextCase,
+    };
+
+    this._lastTimerSec = null;
+    this._hoverSyncZCm = null;
+    this._mriPlanHoverNorm = null;
+    this._lastMRIPlanCase = null;
+    this._lastMRIPlanState = null;
+    this._mriLoaded = { posicoil: false, planificador: false };
+    this._mriActiveTab = 'posicoil';
+    this._buildDOM();
+    this._bindEvents();
+  }
+
+  _el(tag, cls, html = '') {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (html) el.innerHTML = html;
+    return el;
+  }
+
+  _buildDOM() {
+    this.root.innerHTML = '';
+
+    // 1. Top Bar
+    const top = this._el('div', 'hud-top');
+    this.leftCard = this._el('div', 'hud-card mission-card', `
+      <div class="mission-head-row">
+        <div class="case-badge" id="hudCaseTitle">Caso 1/${CT_CASES.length}: TC de Cráneo Simple</div>
+        <span class="mode-badge" id="hudModeBadge">🟢 Práctica Libre</span>
+        <span class="streak-badge hidden" id="hudStreakBadge">🔥 Racha: 0</span>
+      </div>
+      <div class="mission-steps" id="hudMissionSteps">
+        <span class="step active" data-step="1">1. Orden</span>
+        <span class="step" data-step="2">2. Escáner TC</span>
+        <span class="step" data-step="3">3. Consola</span>
+      </div>
+      <div class="mission-steps mri-mission-steps hidden" id="hudMriSteps">
+        <button type="button" class="step step-mri-btn" id="btnHudOpenPosicoil" data-open-mri="posicoil" title="Abrir PosiCoil 3D (o pulsa E junto al imán)">🧲 1. PosiCoil 3D</button>
+        <button type="button" class="step step-mri-btn" id="btnHudOpenPlanificador" data-open-mri="planificador" title="Abrir Planificador RM 3.0T (o pulsa E en Consola RM)">🧠 2. Planificador RM 3.0T</button>
+      </div>
+    `);
+    this.rightCard = this._el('div', 'hud-right-group', `
+      <div class="wing-nav" id="hudWingNav" role="group" aria-label="Navegación entre alas">
+        <button type="button" class="hud-btn wing-btn wing-tc active" id="btnWingTC" data-wing="tc" title="Teletransportarse al Ala TC / Recepción">☢️ Ala TC</button>
+        <button type="button" class="hud-btn wing-btn wing-rm" id="btnWingRM" data-wing="rm" title="Teletransportarse al Ala RM 3.0T (Zonas III y IV)">🧲 Ala RM 3.0T</button>
+      </div>
+      <div class="hud-pill timer-pill hidden" id="hudTimerPill" title="Tiempo restante de guardia">⏱ <span id="hudTimerVal">02:00</span></div>
+      <div class="hud-pill rank-pill"><span id="hudRank">Estudiante</span> · <span id="hudXp">0</span> XP</div>
+      <div class="hud-pill coin-pill">🪙 <span id="hudCoins">0</span></div>
+      <button type="button" class="hud-btn" id="btnToggleCoat" title="Ponerse o quitarse la bata de tecnólogo">🥼 Bata</button>
+      <button type="button" class="hud-btn" id="btnOpenCases" title="Casos clínicos y modo de guardia">📋 Casos</button>
+      <button type="button" class="hud-btn" id="btnOpenHelp" title="Controles">❓</button>
+      <button type="button" class="hud-btn" id="btnToggleMute" title="Sonido">🔊</button>
+    `);
+    top.append(this.leftCard, this.rightCard);
+    this.root.appendChild(top);
+
+    // 2. Prompt contextual abajo
+    this.promptEl = this._el('div', 'hud-prompt hidden');
+    this.root.appendChild(this.promptEl);
+
+    // 3. Banner de exposición RX
+    this.xrayBanner = this._el('div', 'xray-banner hidden', '☢️ RAYOS X EN EMISIÓN — ADQUIRIENDO CORTE HELICOIDAL...');
+    this.root.appendChild(this.xrayBanner);
+
+    // 4. Toast
+    this.toastEl = this._el('div', 'hud-toast hidden');
+    this.root.appendChild(this.toastEl);
+
+    // 5. Modal Orden Médica / Selector de Casos y Modo Guardia
+    this.orderModal = this._el('div', 'modal-backdrop hidden', `
+      <div class="modal-card ui-panel">
+        <div class="modal-header">
+          <div>
+            <div class="header-tags">
+              <span class="tag-clinical" id="ordUrgency">Urgencia</span>
+              <span id="ordPatientTags" class="header-tags"></span>
+            </div>
+            <h2 id="ordTitle">TC de Cráneo Simple</h2>
+            <p class="sub" id="ordPatient">Paciente</p>
+          </div>
+          <button type="button" class="close-btn" data-close="1">✕</button>
+        </div>
+        <div class="order-body">
+          <div class="mri-switch-strip" id="ordMriSwitchBox">
+            <span>🧲 <strong>Modo Resonancia Magnética 3.0T:</strong></span>
+            <div class="mri-switch-actions">
+              <button type="button" class="hud-btn wing-btn wing-rm" id="btnOrdGoPosicoil" data-open-mri="posicoil">🧲 PosiCoil 3D (8 casos)</button>
+              <button type="button" class="hud-btn wing-btn wing-rm" id="btnOrdGoPlanificador" data-open-mri="planificador">🧠 Planificador RM 3.0T</button>
+            </div>
+          </div>
+          <div class="info-box">
+            <strong>Indicación clínica:</strong>
+            <p id="ordIndication"></p>
+            <div class="meta-line"><strong>Región:</strong> <span id="ordRegion"></span></div>
+            <div class="meta-line"><strong>Hito anatómico:</strong> <span id="ordLandmark"></span></div>
+            <div class="meta-line"><strong>Contraste IV:</strong> <span id="ordContrastInfo"></span></div>
+          </div>
+
+          <div class="difficulty-section">
+            <div class="section-head-row">
+              <div class="cases-list-title">Modalidad / Turno de Guardia:</div>
+              <div class="shift-stats-mini" id="ordShiftStats"></div>
+            </div>
+            <div class="difficulty-grid" id="ordDifficultyGrid"></div>
+          </div>
+
+          <div class="section-head-row">
+            <div class="cases-list-title" id="ordCasesTitle">Protocolos disponibles (${CT_CASES.length} casos):</div>
+          </div>
+          <div class="cases-grid" id="ordCasesGrid"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" data-close="1">Cerrar (Esc)</button>
+          <button type="button" class="btn-primary" id="btnAcceptOrder">Aceptar caso e ir al Escáner TC →</button>
+        </div>
+      </div>
+    `);
+    this.root.appendChild(this.orderModal);
+
+    // 6. Panel lateral derecho del Gantry (deja el 3D visible a la izquierda)
+    this.gantryPanel = this._el('aside', 'gantry-panel ui-panel hidden', `
+      <div class="panel-head">
+        <div>
+          <div class="panel-kicker">SALA DE TOMOGRAFÍA</div>
+          <h3 id="ganCaseTitle">TC de Cráneo Simple</h3>
+          <div class="info-mini" id="ganPatientMeta"></div>
+        </div>
+        <button type="button" class="close-btn" data-close="1">✕</button>
+      </div>
+      <div class="cam-presets">
+        <span>Cámara:</span>
+        <button type="button" class="cam-btn active" data-cam="free">Libre</button>
+        <button type="button" class="cam-btn" data-cam="lat">Lateral</button>
+        <button type="button" class="cam-btn" data-cam="front">Frontal</button>
+        <button type="button" class="cam-btn" data-cam="top">Superior</button>
+        <button type="button" class="cam-btn" id="btnToggleGantryVis" title="Hacer transparente el escáner">👁️ Escáner</button>
+      </div>
+      <div class="hint-strip" id="ganHint"></div>
+
+      <div class="ctrl-group">
+        <label>Orientación del Paciente</label>
+        <div class="seg-row" id="ganOrientRow">
+          ${Object.values(ORIENTATIONS).map((o) => `<button type="button" class="seg-btn" data-orient="${o.code}">${o.code}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <label>Posición de Brazos</label>
+        <div class="seg-row" id="ganArmsRow">
+          <button type="button" class="seg-btn" data-arms="down">Brazos Abajo</button>
+          <button type="button" class="seg-btn" data-arms="up">Brazos Arriba</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <label>Accesorio de Inmovilización</label>
+        <div class="seg-row" id="ganAccRow">
+          ${Object.values(ACCESSORIES).map((a) => `<button type="button" class="seg-btn" data-acc="${a.id}">${a.label}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="ctrl-row-2">
+        <button type="button" class="toggle-btn" id="btnToggleLasers">🔴 Láseres: OFF</button>
+        <button type="button" class="toggle-btn" id="btnToggleGuides">🎯 Guías: OFF</button>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="slider-head"><span>Altura Camilla (Isocentro Y)</span><strong id="valYCm">0 cm</strong></div>
+        <div class="slider-row">
+          <button type="button" class="nudge-btn" data-nudge="y" data-delta="-1">-1</button>
+          <input type="range" id="rngTableY" min="-15" max="15" step="1" value="0">
+          <button type="button" class="nudge-btn" data-nudge="y" data-delta="1">+1</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="slider-head"><span>Desplazamiento Mesa (Z)</span><strong id="valZCm">0 cm</strong></div>
+        <div class="slider-row">
+          <button type="button" class="nudge-btn" data-nudge="z" data-delta="-2">-2</button>
+          <input type="range" id="rngTableZ" min="-80" max="60" step="1" value="0">
+          <button type="button" class="nudge-btn" data-nudge="z" data-delta="2">+2</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="slider-head"><span>Inclinación Gantry (Tilt)</span><strong id="valTilt">0°</strong></div>
+        <div class="slider-row">
+          <button type="button" class="nudge-btn" data-nudge="tilt" data-delta="-1">-1°</button>
+          <input type="range" id="rngTilt" min="-25" max="25" step="1" value="0">
+          <button type="button" class="nudge-btn" data-nudge="tilt" data-delta="1">+1°</button>
+        </div>
+      </div>
+
+      <div class="ctrl-row-2">
+        <button type="button" class="btn-secondary" id="btnZeroTable">⌖ Fijar Cero (Zero)</button>
+        <button type="button" class="btn-primary" id="btnConfirmGantry">✓ Listo, ir a Consola</button>
+      </div>
+    `);
+    this.root.appendChild(this.gantryPanel);
+
+    // 7. Modal Consola de Planificación y Adquisición TC (estilo consola Toshiba Aquilion)
+    this.consoleModal = this._el('div', 'modal-backdrop hidden', `
+      <div class="modal-card modal-console ui-panel">
+        <div class="modal-header">
+          <div>
+            <span class="tag-clinical tag-green">SALA DE MANDO · PLANIFICADOR TC</span>
+            <h2 id="conTitle">Consola de Planificación TC</h2>
+            <p class="sub" id="conSummary"></p>
+          </div>
+          <button type="button" class="close-btn" data-close="1">✕</button>
+        </div>
+        <div id="conWarn" class="warn-strip hidden">⚠️ Aún no has pasado por la camilla del escáner. Puedes volver y posicionar al paciente antes de irradiar.</div>
+
+        <div class="console-toolbar">
+          <button type="button" class="btn-primary" id="btnAcquireScout">1. 📡 Adquirir Topograma (Scout)</button>
+          <button type="button" class="toggle-btn" id="btnToggleScoutLandmarks">👁️ Hitos Anatómicos</button>
+          <button type="button" class="btn-secondary" id="btnLoadScoutLat" title="Opcional: carga tu propia imagen radiológica lateral anonimizada">📂 Cargar Scout LAT</button>
+          <button type="button" class="btn-secondary" id="btnLoadScoutAp" title="Opcional: carga tu propia imagen radiológica AP anonimizada">📂 Cargar Scout AP</button>
+          <button type="button" class="btn-secondary" id="btnResetPlanBox">↺ Reiniciar caja</button>
+          <input type="file" id="inpScoutFileLat" accept="image/*" class="hidden">
+          <input type="file" id="inpScoutFileAp" accept="image/*" class="hidden">
+        </div>
+
+        <div class="console-grid console-grid-planner">
+          <div class="console-left">
+            <div class="scout-box">
+              <canvas id="scoutCanvasLAT" width="320" height="274"></canvas>
+              <canvas id="scoutCanvasAP" width="320" height="274"></canvas>
+            </div>
+            <div class="scout-drag-legend">
+              <span><strong>Bordes sup/inf:</strong> Inicio–Fin</span>
+              <span>·</span>
+              <span><strong>Laterales:</strong> DFOV</span>
+              <span>·</span>
+              <span><strong>Centro:</strong> Mover caja</span>
+              <span>·</span>
+              <span><strong>Manilla amarilla (LAT):</strong> Inclinar plano</span>
+            </div>
+
+            <div class="series-table-card">
+              <div class="console-card-title">
+                <span>📋 Planificación de Serie (Scanogram)</span>
+                <span id="conSeriesSummary" class="series-meta">Rango — mm · — cortes</span>
+              </div>
+              <div class="series-grid">
+                <div class="ctrl-group">
+                  <label>Modo</label>
+                  <div class="seg-row" id="conModeRow">
+                    <button type="button" class="seg-btn" data-scanmode="Helical">Helicoidal</button>
+                    <button type="button" class="seg-btn" data-scanmode="Axial">Axial</button>
+                  </div>
+                </div>
+                <div class="ctrl-group">
+                  <label>Grosor de corte</label>
+                  <div class="seg-row" id="conSliceRow">
+                    ${SLICE_OPTIONS.map((mm) => `<button type="button" class="seg-btn" data-slice="${mm}">${mm.toFixed(1)}</button>`).join('')}
+                  </div>
+                </div>
+                <div class="ctrl-group">
+                  <label>SFOV (Adquisición / Bowtie)</label>
+                  <div class="seg-row" id="conSfovRow">
+                    ${SFOV_OPTIONS.map((o) => `<button type="button" class="seg-btn" data-sfov="${o.mm}">${o.label}</button>`).join('')}
+                  </div>
+                </div>
+                <div class="ctrl-group">
+                  <div class="slider-head"><span>DFOV (Reconstrucción)</span><strong id="valFovMm">240 mm</strong></div>
+                  <input type="range" id="rngFovMm" min="120" max="500" step="5" value="240">
+                </div>
+                <div class="ctrl-group">
+                  <div class="slider-head"><span>Tilt (Plan)</span><strong id="valPlanTilt">0°</strong></div>
+                  <input type="range" id="rngPlanTilt" min="-25" max="25" step="1" value="0">
+                </div>
+                <div class="ctrl-group">
+                  <div class="slider-head"><span>Inicio (Start)</span><strong id="valRangeStart">-72 cm</strong></div>
+                  <input type="range" id="rngRangeStart" min="-82" max="60" step="1" value="-72">
+                </div>
+                <div class="ctrl-group">
+                  <div class="slider-head"><span>Fin (End)</span><strong id="valRangeEnd">-48 cm</strong></div>
+                  <input type="range" id="rngRangeEnd" min="-82" max="60" step="1" value="-48">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="console-controls">
+            <div class="console-card">
+              <div class="console-card-title">⚡ Parámetros Técnicos TC</div>
+              <div class="ctrl-group">
+                <label>Kilovoltaje del tubo (kV)</label>
+                <div class="seg-row" id="conKvRow">
+                  ${KV_OPTIONS.map((kv) => `<button type="button" class="seg-btn" data-kv="${kv}">${kv} kV</button>`).join('')}
+                </div>
+              </div>
+              <div class="ctrl-group">
+                <div class="slider-head"><span>Corriente-tiempo (mAs)</span><strong id="valMas">180 mAs</strong></div>
+                <div class="slider-row">
+                  <button type="button" class="nudge-btn" data-nudge="mAs" data-delta="-10">-10</button>
+                  <input type="range" id="rngMas" min="40" max="360" step="5" value="180">
+                  <button type="button" class="nudge-btn" data-nudge="mAs" data-delta="10">+10</button>
+                </div>
+              </div>
+              <div class="ctrl-group">
+                <div class="slider-head"><span>Factor de paso (Pitch)</span><strong id="valPitch">1.00</strong></div>
+                <div class="slider-row">
+                  <button type="button" class="nudge-btn" data-nudge="pitch" data-delta="-0.1">-0.1</button>
+                  <input type="range" id="rngPitch" min="0.5" max="1.5" step="0.05" value="1.0">
+                  <button type="button" class="nudge-btn" data-nudge="pitch" data-delta="0.1">+0.1</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="console-card">
+              <div class="console-card-title">
+                <span>💉 Contraste IV (Inyector Dual)</span>
+                <span class="iv-line-pill no-iv" id="conIvLineBadge">⚪ Sin vía IV</span>
+              </div>
+              <button type="button" class="toggle-btn" id="btnToggleContrast">⚪ Contraste IV: OFF</button>
+              <div class="ctrl-group">
+                <label>Fase de adquisición</label>
+                <div class="seg-row" id="conPhaseRow">
+                  <button type="button" class="seg-btn" data-phase="none">Sin contraste</button>
+                  <button type="button" class="seg-btn" data-phase="arterial">Arterial</button>
+                  <button type="button" class="seg-btn" data-phase="portal">Portal</button>
+                </div>
+              </div>
+              <div class="ctrl-group" id="conFlowGroup">
+                <div class="slider-head"><span>Caudal de inyección (mL/s)</span><strong id="valContrastFlow">3.5 mL/s</strong></div>
+                <input type="range" id="rngContrastFlow" min="1.5" max="5.5" step="0.5" value="3.5">
+              </div>
+            </div>
+
+            <div class="dose-bar dose-bar-compact" id="conDoseBar">
+              <div class="dose-metric"><span>CTDIvol</span><strong id="doseCtdi">— mGy</strong></div>
+              <div class="dose-metric"><span>DLP</span><strong id="doseDlp">— mGy·cm</strong></div>
+              <div class="dose-metric"><span>Dosis Ef.</span><strong id="doseMsv">— mSv</strong></div>
+              <span class="alara-pill alara-ok" id="doseAlaraPill">ALARA OK</span>
+            </div>
+
+            <div class="scan-ready-banner" id="conReadyBanner">1. Adquiere el Topograma y ajusta la caja amarilla de cortes</div>
+            <div class="confirm-bar">
+              <button type="button" class="btn-secondary" id="btnConfirmPlan">2. ✓ CONFIRMAR PLAN</button>
+              <button type="button" class="btn-danger" id="btnFireRX">3. ☢️ SCAN / RX</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `);
+    this.root.appendChild(this.consoleModal);
+
+    // 8. Modal de Resultados Clínicos
+    this.resultsModal = this._el('div', 'modal-backdrop hidden', `
+      <div class="modal-card modal-wide ui-panel">
+        <div class="modal-header">
+          <div>
+            <div class="stars-row" id="resStars">⭐⭐⭐</div>
+            <h2 id="resTitle">Evaluación del Estudio TC</h2>
+            <p class="sub" id="resScoreLine"></p>
+          </div>
+        </div>
+        <div class="results-streak-strip hidden" id="resStreakStrip"></div>
+        <div class="dose-bar results-dose-strip" id="resDoseStrip">
+          <div class="dose-metric"><span>CTDIvol</span><strong id="resCtdi">— mGy</strong></div>
+          <div class="dose-metric"><span>DLP</span><strong id="resDlp">— mGy·cm</strong></div>
+          <div class="dose-metric"><span>Dosis Efectiva</span><strong id="resMsv">— mSv</strong></div>
+          <span class="alara-pill alara-ok" id="resAlaraPill">ALARA</span>
+        </div>
+        <div class="results-grid">
+          <div class="slices-compare">
+            <div class="slice-card">
+              <canvas id="resAcquiredCanvas" width="180" height="180"></canvas>
+              <span>Corte Adquirido</span>
+            </div>
+            <div class="slice-card">
+              <canvas id="resIdealCanvas" width="180" height="180"></canvas>
+              <span>Referencia Ideal</span>
+            </div>
+          </div>
+          <div class="feedback-list" id="resFeedbackList"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" id="btnResWalk">Volver a caminar</button>
+          <button type="button" class="btn-secondary" id="btnResRetry">↻ Repetir caso</button>
+          <button type="button" class="btn-primary" id="btnResNext">Siguiente paciente →</button>
+        </div>
+      </div>
+    `);
+    this.root.appendChild(this.resultsModal);
+
+    // 9. Modal de Controles / Ayuda
+    this.helpModal = this._el('div', 'modal-backdrop hidden', `
+      <div class="modal-card ui-panel">
+        <div class="modal-header">
+          <h2>Controles y Flujo del Simulador</h2>
+          <button type="button" class="close-btn" id="btnCloseHelp">✕</button>
+        </div>
+        <div class="order-body">
+          <div class="info-box">
+            <strong>Flujo en 3 estaciones + Vestuario:</strong>
+            <p>1) Acércate a <b>Recepción</b> para leer la orden médica, elegir entre <b>${CT_CASES.length} casos clínicos</b> y seleccionar <b>Práctica Libre</b> o <b>Guardia con reloj</b>.<br>
+               2) Ve a la <b>Sala del Escáner TC</b> para posicionar paciente, brazos, accesorios, altura Y, láseres y tilt.<br>
+               3) Cruza a la <b>Sala de Consola</b> (tras el vidrio plomado), ajusta <b>kV, mAs, Pitch, Contraste IV</b> cuidando el principio <b>ALARA</b>, toma el Scout y dispara RX.<br>
+               4) Usa el casillero de Recepción o el botón <b>🥼 Bata</b> para ponerte o quitarte tu bata blanca.<br>
+               5) Cruza al <b>Ala RM 3.0T</b> (o pulsa <b>🧲 Ala RM 3.0T</b>) para usar <b>PosiCoil 3D</b> (posicionamiento y bobinas RF en Zona IV) y el <b>Planificador RM 3.0T</b> (Zona III).</p>
+          </div>
+          <div class="info-box">
+            <strong>Controles PC:</strong>
+            <p><code>WASD</code> / Flechas: caminar · <code>Shift</code>: correr · <code>Espacio</code>: saltar · <code>E</code>: usar estación · Arrastrar ratón: girar cámara · Rueda: zoom · <code>Esc</code>: cerrar panel.</p>
+          </div>
+          <div class="info-box">
+            <strong>Celular / Tablet:</strong>
+            <p>Mitad izquierda: joystick virtual · Mitad derecha: cámara · Botones <b>Saltar</b>, <b>Correr</b> y <b>Usar</b>.</p>
+          </div>
+        </div>
+      </div>
+    `);
+    this.root.appendChild(this.helpModal);
+
+    // 10. Modal Clínico de Resonancia Magnética 3.0T (PosiCoil 3D + Planificador RM 3.0T)
+    this.mriModal = this._el('div', 'modal-backdrop mri-modal-backdrop hidden', `
+      <div class="mri-modal-card ui-panel">
+        <div class="mri-modal-header">
+          <div class="mri-header-top">
+            <div class="mri-tabs" id="mriTabs" role="tablist">
+              <button type="button" class="mri-tab active" id="btnMriTabPosicoil" data-mri-tab="posicoil" role="tab" aria-selected="true">🧲 PosiCoil 3D (Posicionamiento y Bobinas)</button>
+              <button type="button" class="mri-tab" id="btnMriTabPlanificador" data-mri-tab="planificador" role="tab" aria-selected="false">🧠 Planificador RM 3.0T</button>
+            </div>
+            <button type="button" class="btn-mri-close" id="btnCloseMriModal" data-close="1">✕ Volver al Hospital 3D</button>
+          </div>
+          <div class="mri-header-sub">
+            <div class="mri-coil-bar" id="mriCoilChips">
+              <span class="mri-coil-label">Bobina RF 3D:</span>
+              ${MRI_COIL_CHIPS.map((c) => {
+                const full = MRI_COILS.find((m) => m.id === c.id);
+                const title = full ? full.label : c.label;
+                return `<button type="button" class="mri-coil-chip${c.id === 'head' ? ' active' : ''}" data-mri-coil="${c.id}" title="${title}">${c.label}</button>`;
+              }).join('')}
+            </div>
+            <span class="mri-status-pill" id="mriStatusPill">🧲 Imán 3.0T en espera</span>
+          </div>
+        </div>
+        <div class="mri-iframe-stage">
+          <iframe id="iframeMriPosicoil" class="mri-iframe" title="PosiCoil 3D — Posicionamiento y Bobinas RM" allow="fullscreen"></iframe>
+          <iframe id="iframeMriPlanificador" class="mri-iframe hidden" title="Planificador RM 3.0T" allow="fullscreen"></iframe>
+        </div>
+      </div>
+    `);
+    this.mriModal.id = 'mriModal';
+    this.root.appendChild(this.mriModal);
+
+    // 11. Panel lateral derecho nativo de Posicionamiento RM 3.0T (adaptado de TC #gantryPanel + PosiCoil 3D)
+    this.mriGantryPanel = this._el('aside', 'gantry-panel mri-gantry-panel ui-panel hidden', `
+      <div class="panel-head">
+        <div>
+          <div class="panel-kicker">ZONA IV · POSICIONAMIENTO RM 3.0T</div>
+          <h3 id="mriGanCaseTitle">RM de Encéfalo Código ACV</h3>
+          <div class="info-mini" id="mriGanPatientMeta">Paciente</div>
+        </div>
+        <button type="button" class="close-btn" data-close="1">✕</button>
+      </div>
+      <div class="mri-case-bar">
+        <div class="mri-case-nav">
+          <button type="button" class="mri-nav-btn" id="btnMriPrevCase" title="Caso anterior">◀</button>
+          <span id="mriGanCaseCounter">Caso 1/${MRI_CASES.length}</span>
+          <button type="button" class="mri-nav-btn" id="btnMriNextCase" title="Siguiente caso">▶</button>
+        </div>
+        <span class="info-mini" id="mriGanSeqBadge">1.5T · FLAIR</span>
+      </div>
+      <div class="cam-presets">
+        <span>Cámara:</span>
+        <button type="button" class="cam-btn active" data-mri-cam="free">Libre</button>
+        <button type="button" class="cam-btn" data-mri-cam="lat">Lateral</button>
+        <button type="button" class="cam-btn" data-mri-cam="front">Frontal</button>
+        <button type="button" class="cam-btn" data-mri-cam="top">Superior</button>
+        <button type="button" class="cam-btn" id="btnToggleMagnetVis" title="Hacer transparente el imán 3.0T">👁️ Imán</button>
+      </div>
+      <div class="hint-strip" id="mriGanHint"></div>
+      <div class="mri-laser-strip">
+        <span>🎯 Láser: <strong id="mriLaserReadout">Encéfalo</strong></span>
+        <span class="mri-safety-pill warn" id="mriSafetyBadge">⚠️ Sin aislar</span>
+      </div>
+
+      <div class="ctrl-group">
+        <label>1. Antena RF Dedicada y Configuración</label>
+        <div class="mri-coil-grid" id="mriGanCoilGrid">
+          ${MRI_COIL_CATALOG.map((c) => `<button type="button" class="mri-gcoil-btn" data-mri-gcoil="${c.id}">${c.shortLabel}</button>`).join('')}
+        </div>
+        <div class="seg-row" id="mriCoilConfigRow"></div>
+      </div>
+
+      <div class="ctrl-group">
+        <label>2. Entrada (HF/FF), Decúbito y Brazos</label>
+        <div class="seg-row" id="mriGanEntryRow">
+          <button type="button" class="seg-btn" data-mri-entry="HF">Cabeza Primero (HF)</button>
+          <button type="button" class="seg-btn" data-mri-entry="FF">Pies Primero (FF)</button>
+        </div>
+        <div class="seg-row" id="mriGanPostureRow">
+          <button type="button" class="seg-btn" data-mri-posture="SUPINE">Supino</button>
+          <button type="button" class="seg-btn" data-mri-posture="PRONE">Prono</button>
+          <button type="button" class="seg-btn" data-mri-arms="down">Brazos Abajo</button>
+          <button type="button" class="seg-btn" data-mri-arms="up">Superman</button>
+        </div>
+      </div>
+
+      <div class="ctrl-row-2">
+        <button type="button" class="toggle-btn" id="btnMriRfPads">🛡️ Almohadillas RF: OFF</button>
+        <button type="button" class="toggle-btn" id="btnMriEarProt">🎧 Auditiva: OFF</button>
+      </div>
+      <div class="ctrl-row-2">
+        <button type="button" class="toggle-btn active" id="btnMriLasers">🔴 Láseres: ON</button>
+        <button type="button" class="toggle-btn" id="btnMriGuides">🎯 Guías: OFF</button>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="slider-head"><span>3. Centrado Láser Longitudinal (Z)</span><strong id="valMriZ">0 cm</strong></div>
+        <div class="slider-row">
+          <button type="button" class="nudge-btn" data-mri-nudge="z" data-delta="-2">-2</button>
+          <input type="range" id="rngMriZ" min="-140" max="30" step="1" value="0">
+          <button type="button" class="nudge-btn" data-mri-nudge="z" data-delta="2">+2</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <div class="slider-head"><span>Centrado Lateral Isocentro B0 (X)</span><strong id="valMriX">0 mm</strong></div>
+        <div class="slider-row">
+          <button type="button" class="nudge-btn" data-mri-nudge="x" data-delta="-5">-5</button>
+          <input type="range" id="rngMriX" min="-40" max="40" step="1" value="0">
+          <button type="button" class="nudge-btn" data-mri-nudge="x" data-delta="5">+5</button>
+        </div>
+      </div>
+
+      <button type="button" class="btn-secondary" id="btnMriZeroIso">🧲 Transferir a Isocentro B0</button>
+      <button type="button" class="btn-primary btn-mri-action" id="btnMriEvaluate">✅ Evaluar Posicionamiento RM →</button>
+    `);
+    this.mriGantryPanel.id = 'mriGantryPanel';
+    this.root.appendChild(this.mriGantryPanel);
+
+    // 12. Modal de Resultados de Posicionamiento RM 3.0T
+    this.mriResultsModal = this._el('div', 'modal-backdrop hidden', `
+      <div class="modal-card results-card mri-results-card ui-panel">
+        <div class="modal-header">
+          <div>
+            <div class="stars-row" id="mriResStars">⭐⭐⭐</div>
+            <h2 id="mriResTitle">Posicionamiento RM Evaluado</h2>
+            <p class="sub" id="mriResScoreLine">Puntuación: 0/1000</p>
+          </div>
+          <button type="button" class="close-btn" data-close="1">✕</button>
+        </div>
+        <div class="feedback-list" id="mriResFeedbackList"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" id="btnMriResRetry">↻ Reintentar</button>
+          <button type="button" class="btn-secondary" id="btnMriResOpenPlan">🧠 Planificador RM 3.0T</button>
+          <button type="button" class="btn-primary btn-mri-action" id="btnMriResNext">Siguiente Caso RM →</button>
+        </div>
+      </div>
+    `);
+    this.mriResultsModal.id = 'mriResultsModal';
+    this.root.appendChild(this.mriResultsModal);
+
+    // 13. Modal Nativo de Planificación Triplanar RM 3.0T (Zona III)
+    this.mriConsoleModal = this._el('div', 'modal-backdrop hidden', `
+      <div class="modal-card modal-mri-planner ui-panel">
+        <div class="modal-header">
+          <div>
+            <div class="header-tags">
+              <span class="panel-kicker">ZONA III · PLANIFICADOR TRIPLANAR RM 3.0T</span>
+              <span class="tag-clinical" id="mriPlanPlaneBadge">PLANO AXIAL</span>
+            </div>
+            <h2 id="mriPlanCaseTitle">Cerebro Axial Estándar (Línea AC-PC)</h2>
+            <p class="sub" id="mriPlanCasePatient">Paciente</p>
+          </div>
+          <div class="mri-case-nav">
+            <button type="button" class="mri-nav-btn" id="btnMriPlanPrev" title="Caso anterior">◀</button>
+            <span id="mriPlanCaseCounter">Caso 1/${MRI_PLAN_CASES.length}</span>
+            <button type="button" class="mri-nav-btn" id="btnMriPlanNext" title="Siguiente caso">▶</button>
+            <button type="button" class="hud-btn wing-btn wing-rm" id="btnMriPlanToGantry" data-open-mri="posicoil">🧲 PosiCoil 3D</button>
+            <button type="button" class="close-btn" data-close="1">✕</button>
+          </div>
+        </div>
+
+        <div class="mri-plan-top-meta">
+          <div class="hint-strip" id="mriPlanHintStrip">Meta geométrica</div>
+          <div class="mri-geo-tiles">
+            <div class="mri-geo-tile"><span>FOV FREC</span><strong id="mriGeoFovX">220 mm</strong></div>
+            <div class="mri-geo-tile"><span>FOV FASE</span><strong id="mriGeoFovY">200 mm</strong></div>
+            <div class="mri-geo-tile"><span>N° CORTES</span><strong id="mriGeoSlices">20 (110mm)</strong></div>
+            <div class="mri-geo-tile"><span>GROSOR</span><strong id="mriGeoThick">4.0 mm</strong></div>
+            <div class="mri-geo-tile"><span>ESPACIO (GAP)</span><strong id="mriGeoGap">0.8 mm</strong></div>
+          </div>
+        </div>
+
+        <div class="mri-plan-toolbar">
+          <div class="mri-plan-tool-btns">
+            <button type="button" class="hud-btn" id="btnMriPlanLandmarks">👁️ Mostrar Referencias Guía</button>
+            <button type="button" class="hud-btn" id="btnMriPlanReset">↻ Reiniciar Bloque</button>
+            <button type="button" class="hud-btn" id="btnMriUploadSag" title="Opcional: cargar imagen localizador Sagital/Coronal/Axial">📂 Localizador</button>
+            <input type="file" id="inpMriUploadPlane" accept="image/*" class="hidden">
+          </div>
+          <span class="info-mini">Arrastra la cruz central para mover en 3D · Manilla amarilla para angular el bloque</span>
+        </div>
+
+        <div class="triplanar-grid">
+          <div class="triplanar-box"><canvas id="mriCanvasSag" width="248" height="248"></canvas></div>
+          <div class="triplanar-box"><canvas id="mriCanvasCor" width="248" height="248"></canvas></div>
+          <div class="triplanar-box"><canvas id="mriCanvasAx" width="248" height="248"></canvas></div>
+        </div>
+
+        <div class="mri-plan-controls">
+          <div class="mri-plan-card">
+            <div class="ctrl-group">
+              <label>Plano de Adquisición</label>
+              <div class="seg-row">
+                <button type="button" class="seg-btn" data-mri-plane="AXIAL">AXIAL</button>
+                <button type="button" class="seg-btn" data-mri-plane="CORONAL">CORONAL</button>
+                <button type="button" class="seg-btn" data-mri-plane="SAGITTAL">SAGITAL</button>
+              </div>
+            </div>
+            <div class="ctrl-group">
+              <label>Codificación de Fase &amp; Secuencia</label>
+              <div class="seg-row">
+                <button type="button" class="seg-btn" data-mri-phase="RL">Fase R↔L</button>
+                <button type="button" class="seg-btn" data-mri-phase="AP">Fase A↔P</button>
+              </div>
+              <div class="seg-row">
+                <button type="button" class="seg-btn" data-mri-seq="FLAIR">FLAIR</button>
+                <button type="button" class="seg-btn" data-mri-seq="T2 TSE">T2 TSE</button>
+                <button type="button" class="seg-btn" data-mri-seq="T1 SE">T1 SE</button>
+                <button type="button" class="seg-btn" data-mri-seq="STIR">STIR</button>
+              </div>
+            </div>
+            <button type="button" class="btn-primary btn-mri-action full-w" id="btnMriPlanAcquire">⚡ ADQUIRIR SECUENCIA RM 3.0T</button>
+          </div>
+
+          <div class="mri-plan-card">
+            <div class="mri-plan-sliders">
+              <div class="ctrl-group">
+                <div class="slider-head"><span>Ang. Sagital (AC-PC)</span><strong id="valMriSagAng">0°</strong></div>
+                <input type="range" id="rngMriSagAng" min="-45" max="45" step="1" value="0">
+              </div>
+              <div class="ctrl-group">
+                <div class="slider-head"><span>Ang. Coronal</span><strong id="valMriCorAng">0°</strong></div>
+                <input type="range" id="rngMriCorAng" min="-45" max="45" step="1" value="0">
+              </div>
+              <div class="ctrl-group">
+                <div class="slider-head"><span>Ang. Axial</span><strong id="valMriAxAng">0°</strong></div>
+                <input type="range" id="rngMriAxAng" min="-45" max="45" step="1" value="0">
+              </div>
+              <div class="ctrl-group">
+                <div class="slider-head"><span>N° de Cortes</span><strong id="valMriSlices">20</strong></div>
+                <input type="range" id="rngMriSlices" min="8" max="40" step="1" value="20">
+              </div>
+              <div class="ctrl-group">
+                <div class="slider-head"><span>FOV Frec (Lectura)</span><strong id="valMriFovX">220 mm</strong></div>
+                <input type="range" id="rngMriFovX" min="120" max="260" step="5" value="220">
+              </div>
+              <div class="ctrl-group">
+                <div class="slider-head"><span>FOV Fase (Aliasing)</span><strong id="valMriFovY">200 mm</strong></div>
+                <input type="range" id="rngMriFovY" min="110" max="260" step="5" value="200">
+              </div>
+              <div class="ctrl-group">
+                <div class="slider-head"><span>Grosor de Corte</span><strong id="valMriThick">4.0 mm</strong></div>
+                <input type="range" id="rngMriThick" min="1.0" max="8.0" step="0.2" value="4.0">
+              </div>
+              <div class="ctrl-group">
+                <div class="slider-head"><span>Espacio (Gap)</span><strong id="valMriGap">0.8 mm</strong></div>
+                <input type="range" id="rngMriGap" min="0.0" max="3.0" step="0.1" value="0.8">
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `);
+    this.mriConsoleModal.id = 'mriConsoleModal';
+    this.root.appendChild(this.mriConsoleModal);
+
+    // 14. Modal de Resultados de Adquisición RM 3.0T (Adquirido vs Ideal)
+    this.mriPlanResultsModal = this._el('div', 'modal-backdrop hidden', `
+      <div class="modal-card modal-wide mri-results-card ui-panel">
+        <div class="modal-header">
+          <div>
+            <div class="stars-row" id="mriPlanResStars">⭐⭐⭐</div>
+            <h2 id="mriPlanResTitle">Secuencia RM 3.0T Reconstruida</h2>
+            <p class="sub" id="mriPlanResScoreLine">Puntuación: 0/1000</p>
+          </div>
+          <button type="button" class="close-btn" data-close="1">✕</button>
+        </div>
+        <div class="results-grid">
+          <div>
+            <div class="compare-slices">
+              <div class="slice-box"><canvas id="mriPlanResAcqCanvas" width="210" height="210"></canvas><span>Corte RM Adquirido</span></div>
+              <div class="slice-box"><canvas id="mriPlanResIdealCanvas" width="210" height="210"></canvas><span>Protocolo Ideal</span></div>
+            </div>
+          </div>
+          <div class="feedback-list" id="mriPlanResFeedbackList"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" id="btnMriPlanResRetry">↻ Reintentar</button>
+          <button type="button" class="btn-secondary" id="btnMriPlanResGantry">🧲 PosiCoil 3D</button>
+          <button type="button" class="btn-primary btn-mri-action" id="btnMriPlanResNext">Siguiente Caso RM →</button>
+        </div>
+      </div>
+    `);
+    this.mriPlanResultsModal.id = 'mriPlanResultsModal';
+    this.root.appendChild(this.mriPlanResultsModal);
+  }
+
+  _bindEvents() {
+    this.root.querySelector('#btnWingTC').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onTeleportWing?.('tc');
+    });
+    this.root.querySelector('#btnWingRM').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onTeleportWing?.('rm');
+    });
+    this.root.querySelectorAll('[data-open-mri]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onOpenMRI?.(btn.dataset.openMri);
+      });
+    });
+    this.root.querySelector('#btnToggleCoat').addEventListener('click', () => {
+      this.cb.onToggleLabCoat?.();
+    });
+    this.root.querySelector('#btnOpenCases').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onSelectCase?.('open');
+    });
+    this.root.querySelector('#btnOpenHelp').addEventListener('click', () => {
+      this.audio.play('click');
+      this.helpModal.classList.remove('hidden');
+    });
+    this.root.querySelector('#btnCloseHelp').addEventListener('click', () => {
+      this.audio.play('click');
+      this.helpModal.classList.add('hidden');
+    });
+    const muteBtn = this.root.querySelector('#btnToggleMute');
+    muteBtn.addEventListener('click', () => {
+      const m = !this.audio.muted;
+      this.audio.setMuted(m);
+      muteBtn.textContent = m ? '🔇' : '🔊';
+      if (!m) this.audio.play('click');
+    });
+
+    // Cerrar modales / paneles
+    this.root.querySelectorAll('[data-close]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onCloseStation?.();
+      });
+    });
+
+    this.root.querySelector('#btnAcceptOrder').addEventListener('click', () => {
+      this.audio.play('beep');
+      this.cb.onAcceptOrder?.();
+    });
+
+    // Cámara del gantry
+    this.gantryPanel.querySelectorAll('[data-cam]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.setActiveCamPreset(btn.dataset.cam);
+        this.cb.onCameraPreset?.(btn.dataset.cam);
+      });
+    });
+
+    this.gantryPanel.querySelector('#btnToggleGantryVis').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onToggleGantryTransparent?.();
+    });
+
+    // Orientación, brazos, accesorios
+    this.gantryPanel.querySelectorAll('[data-orient]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onStateChange?.({ orientation: btn.dataset.orient });
+      });
+    });
+    this.gantryPanel.querySelectorAll('[data-arms]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onStateChange?.({ arms: btn.dataset.arms });
+      });
+    });
+    this.gantryPanel.querySelectorAll('[data-acc]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onStateChange?.({ accessory: btn.dataset.acc });
+      });
+    });
+
+    this.gantryPanel.querySelector('#btnToggleLasers').addEventListener('click', () => {
+      this.audio.play('laser');
+      this.cb.onStateChange?.({ toggleLasers: true });
+    });
+    this.gantryPanel.querySelector('#btnToggleGuides').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onStateChange?.({ toggleGuides: true });
+    });
+    this.gantryPanel.querySelector('#btnZeroTable').addEventListener('click', () => {
+      this.audio.play('laser');
+      this.cb.onStateChange?.({ zeroed: true });
+    });
+    this.gantryPanel.querySelector('#btnConfirmGantry').addEventListener('click', () => {
+      this.audio.play('beep');
+      this.cb.onConfirmGantry?.();
+    });
+
+    // Sliders Y, Z, Tilt
+    this.gantryPanel.querySelector('#rngTableY').addEventListener('input', (e) => {
+      this.cb.onStateChange?.({ tableYCm: Number(e.target.value) });
+    });
+    this.gantryPanel.querySelector('#rngTableZ').addEventListener('input', (e) => {
+      this.cb.onStateChange?.({ tableZCm: Number(e.target.value) });
+    });
+    this.gantryPanel.querySelector('#rngTilt').addEventListener('input', (e) => {
+      this.cb.onStateChange?.({ tiltDeg: Number(e.target.value) });
+    });
+    this.gantryPanel.querySelectorAll('[data-nudge]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('motor');
+        this.cb.onStateChange?.({ nudge: btn.dataset.nudge, delta: Number(btn.dataset.delta) });
+      });
+    });
+
+    // Consola: Scout + Planificación interactiva + Rango
+    this.consoleModal.querySelector('#btnAcquireScout').addEventListener('click', () => {
+      this.audio.play('beep');
+      this.cb.onAcquireScout?.();
+    });
+    this.consoleModal.querySelector('#btnToggleScoutLandmarks').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onStateChange?.({ toggleScoutLandmarks: true });
+    });
+    this.consoleModal.querySelector('#btnResetPlanBox').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onStateChange?.({ resetPlanBox: true });
+    });
+    this.consoleModal.querySelector('#btnConfirmPlan').addEventListener('click', () => {
+      this.audio.play('beep');
+      this.cb.onStateChange?.({ confirmPlan: true });
+    });
+
+    const wireScoutUpload = (btnId, inpId, view) => {
+      const btn = this.consoleModal.querySelector(btnId);
+      const inp = this.consoleModal.querySelector(inpId);
+      btn.addEventListener('click', () => inp.click());
+      inp.addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file || !this._lastScoutCase) return;
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          setCustomScoutImage(this._lastScoutCase.id, view, img);
+          URL.revokeObjectURL(url);
+          this.cb.onAcquireScout?.();
+          this.toast(`Imagen ${view} cargada en el planificador`);
+        };
+        img.onerror = () => URL.revokeObjectURL(url);
+        img.src = url;
+        inp.value = '';
+      });
+    };
+    wireScoutUpload('#btnLoadScoutLat', '#inpScoutFileLat', 'LAT');
+    wireScoutUpload('#btnLoadScoutAp', '#inpScoutFileAp', 'AP');
+
+    const bindInteractiveScout = (canvasId, view) => {
+      const cv = this.consoleModal.querySelector(canvasId);
+      let drag = null;
+      const toLocal = (e) => {
+        const r = cv.getBoundingClientRect();
+        return {
+          x: ((e.clientX - r.left) / Math.max(1, r.width)) * cv.width,
+          y: ((e.clientY - r.top) / Math.max(1, r.height)) * cv.height,
+        };
+      };
+      cv.addEventListener('pointerdown', (e) => {
+        if (!this._lastScoutCase || !this._lastScoutState?.scoutAcquired) return;
+        const pt = toLocal(e);
+        const part = hitTestScout(cv, pt.x, pt.y, this._lastScoutCase, this._lastScoutState, view);
+        if (!part) return;
+        e.preventDefault();
+        try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+        drag = {
+          id: e.pointerId,
+          part,
+          px: pt.x,
+          py: pt.y,
+          rangeStart: this._lastScoutState.rangeStart,
+          rangeEnd: this._lastScoutState.rangeEnd,
+          fovCenterXMm: this._lastScoutState.fovCenterXMm || 0,
+          fovCenterYMm: this._lastScoutState.fovCenterYMm || 0,
+          fovMm: this._lastScoutState.fovMm || 240,
+        };
+      });
+      cv.addEventListener('pointermove', (e) => {
+        if (!this._lastScoutCase || !this._lastScoutState?.scoutAcquired) {
+          cv.style.cursor = 'default';
+          return;
+        }
+        const pt = toLocal(e);
+        const geom = getScoutBoxGeometry(cv, this._lastScoutCase, this._lastScoutState, view);
+        this._hoverSyncZCm = Math.max(geom.crop.zMin, Math.min(geom.crop.zMax, geom.yToCm(pt.y)));
+        if (drag && drag.id === e.pointerId) {
+          const patch = applyScoutDrag(drag.part, pt.x, pt.y, drag, cv, this._lastScoutCase, this._lastScoutState, view);
+          if (patch) this.cb.onStateChange?.(patch);
+          else this.syncConsoleScout(this._lastScoutCase, this._lastScoutState);
+          return;
+        }
+        const hover = hitTestScout(cv, pt.x, pt.y, this._lastScoutCase, this._lastScoutState, view);
+        cv.style.cursor = hover === 'top' || hover === 'bottom' ? 'ns-resize'
+          : hover === 'left' || hover === 'right' ? 'ew-resize'
+            : hover === 'rotate' ? 'grab'
+              : hover === 'move' ? 'move' : 'default';
+        this.syncConsoleScout(this._lastScoutCase, this._lastScoutState);
+      });
+      cv.addEventListener('pointerleave', () => {
+        if (!drag && this._hoverSyncZCm !== null) {
+          this._hoverSyncZCm = null;
+          if (this._lastScoutCase && this._lastScoutState?.scoutAcquired) {
+            this.syncConsoleScout(this._lastScoutCase, this._lastScoutState);
+          }
+        }
+      });
+      const endDrag = (e) => {
+        if (drag && drag.id === e.pointerId) {
+          drag = null;
+          if (e.type === 'pointercancel') this._hoverSyncZCm = null;
+        }
+      };
+      cv.addEventListener('pointerup', endDrag);
+      cv.addEventListener('pointercancel', endDrag);
+    };
+    bindInteractiveScout('#scoutCanvasLAT', 'LAT');
+    bindInteractiveScout('#scoutCanvasAP', 'AP');
+
+    this.consoleModal.querySelectorAll('[data-scanmode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onStateChange?.({ scanMode: btn.dataset.scanmode });
+      });
+    });
+    this.consoleModal.querySelectorAll('[data-slice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onStateChange?.({ sliceMm: Number(btn.dataset.slice) });
+      });
+    });
+    this.consoleModal.querySelectorAll('[data-sfov]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onStateChange?.({ sfovMm: Number(btn.dataset.sfov) });
+      });
+    });
+    this.consoleModal.querySelector('#rngFovMm').addEventListener('input', (e) => {
+      this.cb.onStateChange?.({ fovMm: Number(e.target.value) });
+    });
+    this.consoleModal.querySelector('#rngPlanTilt').addEventListener('input', (e) => {
+      this.cb.onStateChange?.({ tiltDeg: Number(e.target.value) });
+    });
+    this.consoleModal.querySelector('#rngRangeStart').addEventListener('input', (e) => {
+      this.cb.onStateChange?.({ rangeStart: Number(e.target.value) });
+    });
+    this.consoleModal.querySelector('#rngRangeEnd').addEventListener('input', (e) => {
+      this.cb.onStateChange?.({ rangeEnd: Number(e.target.value) });
+    });
+
+    // Consola: Parámetros Técnicos (kV, mAs, Pitch)
+    this.consoleModal.querySelectorAll('[data-kv]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onStateChange?.({ kV: Number(btn.dataset.kv) });
+      });
+    });
+    this.consoleModal.querySelector('#rngMas').addEventListener('input', (e) => {
+      this.cb.onStateChange?.({ mAs: Number(e.target.value) });
+    });
+    this.consoleModal.querySelector('#rngPitch').addEventListener('input', (e) => {
+      this.cb.onStateChange?.({ pitch: Number(e.target.value) });
+    });
+    this.consoleModal.querySelectorAll('[data-nudge]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onStateChange?.({ nudge: btn.dataset.nudge, delta: Number(btn.dataset.delta) });
+      });
+    });
+
+    // Consola: Contraste IV
+    this.consoleModal.querySelector('#btnToggleContrast').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onStateChange?.({ toggleContrast: true });
+    });
+    this.consoleModal.querySelectorAll('[data-phase]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onStateChange?.({ contrastPhase: btn.dataset.phase });
+      });
+    });
+    this.consoleModal.querySelector('#rngContrastFlow').addEventListener('input', (e) => {
+      this.cb.onStateChange?.({ contrastFlow: Number(e.target.value) });
+    });
+
+    // Consola: Disparo RX
+    this.consoleModal.querySelector('#btnFireRX').addEventListener('click', () => {
+      this.cb.onAcquireCT?.();
+    });
+
+    // Resultados
+    this.resultsModal.querySelector('#btnResWalk').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onCloseStation?.();
+    });
+    this.resultsModal.querySelector('#btnResRetry').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onRetry?.();
+    });
+    this.resultsModal.querySelector('#btnResNext').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onNextCase?.();
+    });
+
+    // Modal RM 3.0T: pestañas y chips de bobina RF
+    this.mriModal.querySelectorAll('[data-mri-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        const tab = btn.dataset.mriTab;
+        this.setMRITab(tab);
+        this.cb.onSelectMRITab?.(tab);
+      });
+    });
+    this.mriModal.querySelectorAll('[data-mri-coil]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onSelectMRICoil?.(btn.dataset.mriCoil);
+      });
+    });
+
+    // Panel nativo de Posicionamiento RM 3.0T (Zona IV)
+    this.mriGantryPanel.querySelector('#btnMriPrevCase').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onMRISelectCase?.(-1);
+    });
+    this.mriGantryPanel.querySelector('#btnMriNextCase').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onMRISelectCase?.(1);
+    });
+    this.mriGantryPanel.querySelectorAll('[data-mri-cam]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onMRICameraPreset?.(btn.dataset.mriCam);
+      });
+    });
+    this.mriGantryPanel.querySelector('#btnToggleMagnetVis').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onToggleMagnetTransparent?.();
+    });
+    this.mriGantryPanel.querySelectorAll('[data-mri-gcoil]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onMRIPosChange?.({ activeCoil: btn.dataset.mriGcoil });
+      });
+    });
+    this.mriGantryPanel.querySelectorAll('[data-mri-entry]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onMRIPosChange?.({ entry: btn.dataset.mriEntry });
+      });
+    });
+    this.mriGantryPanel.querySelectorAll('[data-mri-posture]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onMRIPosChange?.({ posture: btn.dataset.mriPosture });
+      });
+    });
+    this.mriGantryPanel.querySelectorAll('[data-mri-arms]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onMRIPosChange?.({ arms: btn.dataset.mriArms });
+      });
+    });
+    this.mriGantryPanel.querySelector('#btnMriRfPads').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onMRIPosChange?.({ toggleRfPads: true });
+    });
+    this.mriGantryPanel.querySelector('#btnMriEarProt').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onMRIPosChange?.({ toggleEarProtection: true });
+    });
+    this.mriGantryPanel.querySelector('#btnMriLasers').addEventListener('click', () => {
+      this.audio.play('laser');
+      this.cb.onMRIPosChange?.({ toggleLasers: true });
+    });
+    this.mriGantryPanel.querySelector('#btnMriGuides').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onMRIPosChange?.({ toggleGuides: true });
+    });
+    this.mriGantryPanel.querySelector('#rngMriZ').addEventListener('input', (e) => {
+      this.cb.onMRIPosChange?.({ tableZCm: Number(e.target.value), inIsocenter: false });
+    });
+    this.mriGantryPanel.querySelector('#rngMriX').addEventListener('input', (e) => {
+      this.cb.onMRIPosChange?.({ tableXMm: Number(e.target.value) });
+    });
+    this.mriGantryPanel.querySelectorAll('[data-mri-nudge]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('motor');
+        this.cb.onMRIPosChange?.({ nudge: btn.dataset.mriNudge, delta: Number(btn.dataset.delta) });
+      });
+    });
+    this.mriGantryPanel.querySelector('#btnMriZeroIso').addEventListener('click', () => {
+      this.audio.play('beep');
+      this.cb.onMRITransferIsocenter?.();
+    });
+    this.mriGantryPanel.querySelector('#btnMriEvaluate').addEventListener('click', () => {
+      this.cb.onMRIEvaluate?.();
+    });
+
+    // Modal de Resultados RM 3.0T
+    this.mriResultsModal.querySelector('#btnMriResRetry').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onMRIRetry?.();
+    });
+    this.mriResultsModal.querySelector('#btnMriResOpenPlan').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onOpenMRI?.('planificador');
+    });
+    this.mriResultsModal.querySelector('#btnMriResNext').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onMRINextCase?.();
+    });
+
+    // Planificador Triplanar RM 3.0T nativo (#mriConsoleModal)
+    this.mriConsoleModal.querySelector('#btnMriPlanPrev').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onMRIPlanSelectCase?.(-1);
+    });
+    this.mriConsoleModal.querySelector('#btnMriPlanNext').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onMRIPlanSelectCase?.(1);
+    });
+    this.mriConsoleModal.querySelector('#btnMriPlanLandmarks').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onMRIPlanChange?.({ toggleLandmarks: true });
+    });
+    this.mriConsoleModal.querySelector('#btnMriPlanReset').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onMRIPlanReset?.();
+    });
+    const inpPlan = this.mriConsoleModal.querySelector('#inpMriUploadPlane');
+    this.mriConsoleModal.querySelector('#btnMriUploadSag').addEventListener('click', () => {
+      inpPlan.click();
+    });
+    inpPlan.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const img = new Image();
+      img.onload = () => {
+        const plane = this._lastMRIPlanState?.planeMode === 'CORONAL' ? 'COR'
+          : this._lastMRIPlanState?.planeMode === 'SAGITTAL' ? 'SAG' : 'AX';
+        setCustomMRIPlaneImage(plane, img);
+        if (this._lastMRIPlanCase && this._lastMRIPlanState) {
+          this.syncMRIPlanner(this._lastMRIPlanCase, this._lastMRIPlanState);
+        }
+        this.toast(`Localizador ${plane} personalizado cargado`);
+      };
+      img.src = URL.createObjectURL(f);
+      e.target.value = '';
+    });
+
+    this.mriConsoleModal.querySelectorAll('[data-mri-plane]').forEach((b) => {
+      b.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onMRIPlanChange?.({ planeMode: b.dataset.mriPlane });
+      });
+    });
+    this.mriConsoleModal.querySelectorAll('[data-mri-phase]').forEach((b) => {
+      b.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onMRIPlanChange?.({ phaseAxis: b.dataset.mriPhase });
+      });
+    });
+    this.mriConsoleModal.querySelectorAll('[data-mri-seq]').forEach((b) => {
+      b.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onMRIPlanChange?.({ sequenceType: b.dataset.mriSeq });
+      });
+    });
+
+    const bindPlanRange = (sel, key) => {
+      this.mriConsoleModal.querySelector(sel).addEventListener('input', (e) => {
+        this.cb.onMRIPlanChange?.({ [key]: Number(e.target.value) });
+      });
+    };
+    bindPlanRange('#rngMriSagAng', 'sagAngleDeg');
+    bindPlanRange('#rngMriCorAng', 'corAngleDeg');
+    bindPlanRange('#rngMriAxAng', 'axAngleDeg');
+    bindPlanRange('#rngMriSlices', 'slicesCount');
+    bindPlanRange('#rngMriFovX', 'fovXMm');
+    bindPlanRange('#rngMriFovY', 'fovYMm');
+    bindPlanRange('#rngMriThick', 'sliceMm');
+    bindPlanRange('#rngMriGap', 'sliceGapMm');
+
+    this.mriConsoleModal.querySelector('#btnMriPlanAcquire').addEventListener('click', () => {
+      this.cb.onMRIPlanAcquire?.();
+    });
+
+    // Arrastre interactivo + línea de referencia cruzada 3D en SAG / COR / AX
+    const bindTriplanarCanvas = (sel, plane) => {
+      const cv = this.mriConsoleModal.querySelector(sel);
+      if (!cv) return;
+      let drag = null;
+      const toLocal = (e) => {
+        const rect = cv.getBoundingClientRect();
+        return {
+          x: ((e.clientX - rect.left) / rect.width) * cv.width,
+          y: ((e.clientY - rect.top) / rect.height) * cv.height,
+        };
+      };
+      cv.addEventListener('pointerdown', (e) => {
+        if (!this._lastMRIPlanState) return;
+        const pt = toLocal(e);
+        const part = hitTestMRIPlane(cv, plane, pt.x, pt.y, this._lastMRIPlanState) || 'move';
+        cv.setPointerCapture?.(e.pointerId);
+        drag = {
+          id: e.pointerId,
+          part,
+          px: pt.x,
+          py: pt.y,
+          centerX: this._lastMRIPlanState.centerX ?? 0.5,
+          centerY: this._lastMRIPlanState.centerY ?? 0.5,
+          centerZ: this._lastMRIPlanState.centerZ ?? 0.5,
+        };
+      });
+      cv.addEventListener('pointermove', (e) => {
+        if (!this._lastMRIPlanState || !this._lastMRIPlanCase) return;
+        const pt = toLocal(e);
+        this._mriPlanHoverNorm = getPlaneHoverNorm(cv, plane, pt.x, pt.y, this._lastMRIPlanState);
+        if (drag && drag.id === e.pointerId) {
+          const patch = applyMRIPlaneDrag(plane, drag.part, pt.x, pt.y, drag, cv, this._lastMRIPlanState);
+          if (patch) this.cb.onMRIPlanChange?.(patch);
+          else this.syncMRIPlanner(this._lastMRIPlanCase, this._lastMRIPlanState);
+          return;
+        }
+        const hover = hitTestMRIPlane(cv, plane, pt.x, pt.y, this._lastMRIPlanState);
+        cv.style.cursor = hover === 'rotate' ? 'grab' : hover === 'move' ? 'move' : 'crosshair';
+        this.syncMRIPlanner(this._lastMRIPlanCase, this._lastMRIPlanState);
+      });
+      cv.addEventListener('pointerleave', () => {
+        if (!drag && this._mriPlanHoverNorm !== null) {
+          this._mriPlanHoverNorm = null;
+          if (this._lastMRIPlanCase && this._lastMRIPlanState) {
+            this.syncMRIPlanner(this._lastMRIPlanCase, this._lastMRIPlanState);
+          }
+        }
+      });
+      const endDrag = (e) => {
+        if (drag && drag.id === e.pointerId) drag = null;
+      };
+      cv.addEventListener('pointerup', endDrag);
+      cv.addEventListener('pointercancel', endDrag);
+    };
+    bindTriplanarCanvas('#mriCanvasSag', 'SAG');
+    bindTriplanarCanvas('#mriCanvasCor', 'COR');
+    bindTriplanarCanvas('#mriCanvasAx', 'AX');
+
+    // Resultados de Adquisición RM
+    this.mriPlanResultsModal.querySelector('#btnMriPlanResRetry').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onMRIPlanRetry?.();
+    });
+    this.mriPlanResultsModal.querySelector('#btnMriPlanResGantry').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onOpenMRI?.('posicoil');
+    });
+    this.mriPlanResultsModal.querySelector('#btnMriPlanResNext').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onMRIPlanNextCase?.();
+    });
+  }
+
+  updateTopHUD({ clinicalCase, step, coins, xp, rank, difficulty = 'free', streak = 0, labCoat = false, activeWing = 'tc', mriState = null }) {
+    this.root.querySelector('#hudCoins').textContent = String(coins);
+    this.root.querySelector('#hudXp').textContent = String(xp);
+    this.root.querySelector('#hudRank').textContent = rank;
+
+    const isRM = activeWing === 'rm';
+    const titleEl = this.root.querySelector('#hudCaseTitle');
+    const modeBadge = this.root.querySelector('#hudModeBadge');
+    const streakBadge = this.root.querySelector('#hudStreakBadge');
+    const ctSteps = this.root.querySelector('#hudMissionSteps');
+    const mriSteps = this.root.querySelector('#hudMriSteps');
+
+    if (this.leftCard) this.leftCard.classList.toggle('is-mri', isRM);
+    if (ctSteps) ctSteps.classList.toggle('hidden', isRM);
+    if (mriSteps) mriSteps.classList.toggle('hidden', !isRM);
+
+    if (isRM) {
+      const mriDetail = mriState?.statusText || mriState?.region || 'Resonancia Magnética';
+      titleEl.textContent = `🧲 Modo RM 3.0T — ${mriDetail}`;
+      modeBadge.textContent = '🧲 3.0T · B0 Activo';
+      modeBadge.className = 'mode-badge mode-mri';
+      streakBadge.classList.add('hidden');
+      const bPosi = this.root.querySelector('#btnHudOpenPosicoil');
+      const bPlan = this.root.querySelector('#btnHudOpenPlanificador');
+      if (bPosi) {
+        bPosi.classList.toggle('active', this._mriActiveTab === 'posicoil');
+        bPosi.classList.toggle('done', !!mriState?.posicoilReady);
+      }
+      if (bPlan) {
+        bPlan.classList.toggle('active', this._mriActiveTab === 'planificador');
+        bPlan.classList.toggle('done', !!mriState?.planificadorReady);
+      }
+    } else {
+      titleEl.textContent = `Caso ${clinicalCase.index}/${CT_CASES.length}: ${clinicalCase.title}`;
+      const mode = getModeInfo(difficulty);
+      modeBadge.textContent = mode.short;
+      modeBadge.className = `mode-badge mode-${mode.key}`;
+
+      const showStreak = difficulty !== 'free' && streak > 0;
+      streakBadge.classList.toggle('hidden', !showStreak);
+      if (showStreak) streakBadge.textContent = `🔥 Racha: ${streak}`;
+
+      this.root.querySelectorAll('#hudMissionSteps .step').forEach((el) => {
+        const s = Number(el.dataset.step);
+        el.classList.toggle('done', s < step);
+        el.classList.toggle('active', s === step);
+      });
+    }
+
+    this.setLabCoatState(labCoat);
+  }
+
+  setLabCoatState(enabled) {
+    const btn = this.root.querySelector('#btnToggleCoat');
+    if (!btn) return;
+    btn.classList.toggle('active', !!enabled);
+    btn.textContent = enabled ? '🥼 Bata: ON' : '🥼 Bata';
+  }
+
+  updateTimer(seconds, visible) {
+    const pill = this.root.querySelector('#hudTimerPill');
+    const val = this.root.querySelector('#hudTimerVal');
+    if (!pill || !val) return;
+    if (!visible) {
+      pill.classList.add('hidden');
+      this._lastTimerSec = null;
+      return;
+    }
+    pill.classList.remove('hidden');
+    const whole = Math.max(0, Math.ceil(Number(seconds) || 0));
+    if (whole !== this._lastTimerSec) {
+      this._lastTimerSec = whole;
+      val.textContent = formatTimer(whole);
+      pill.classList.toggle('timer-danger', whole <= 15);
+      pill.classList.toggle('timer-warn', whole > 15 && whole <= 30);
+    }
+  }
+
+  showPrompt(text) {
+    if (!text) {
+      this.promptEl.classList.add('hidden');
+      this.touchCtl?.setInteractVisible(false);
+      return;
+    }
+    this.promptEl.textContent = text;
+    this.promptEl.classList.remove('hidden');
+    this.touchCtl?.setInteractVisible(true);
+  }
+
+  toast(text, ms = 1800) {
+    this.toastEl.textContent = text;
+    this.toastEl.classList.remove('hidden');
+    clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => this.toastEl.classList.add('hidden'), ms);
+  }
+
+  setXRayBanner(visible, text = '☢️ RAYOS X EN EMISIÓN — ADQUIRIENDO CORTE HELICOIDAL...') {
+    if (visible) this.xrayBanner.textContent = text;
+    this.xrayBanner.classList.toggle('hidden', !visible);
+  }
+
+  hideAllPanels() {
+    this.orderModal.classList.add('hidden');
+    this.gantryPanel.classList.add('hidden');
+    this.consoleModal.classList.add('hidden');
+    this.resultsModal.classList.add('hidden');
+    if (this.mriModal) this.mriModal.classList.add('hidden');
+    if (this.mriGantryPanel) this.mriGantryPanel.classList.add('hidden');
+    if (this.mriResultsModal) this.mriResultsModal.classList.add('hidden');
+    if (this.mriConsoleModal) this.mriConsoleModal.classList.add('hidden');
+    if (this.mriPlanResultsModal) this.mriPlanResultsModal.classList.add('hidden');
+  }
+
+  setActiveWing(wing) {
+    const key = String(wing || 'tc').toLowerCase() === 'rm' ? 'rm' : 'tc';
+    const isRM = key === 'rm';
+    const btnTC = this.root.querySelector('#btnWingTC');
+    const btnRM = this.root.querySelector('#btnWingRM');
+    if (btnTC) btnTC.classList.toggle('active', !isRM);
+    if (btnRM) btnRM.classList.toggle('active', isRM);
+    if (this.leftCard) this.leftCard.classList.toggle('is-mri', isRM);
+    const ctSteps = this.root.querySelector('#hudMissionSteps');
+    const mriSteps = this.root.querySelector('#hudMriSteps');
+    if (ctSteps) ctSteps.classList.toggle('hidden', isRM);
+    if (mriSteps) mriSteps.classList.toggle('hidden', !isRM);
+  }
+
+  setMRITab(tab = 'posicoil') {
+    const active = tab === 'planificador' ? 'planificador' : 'posicoil';
+    this._mriActiveTab = active;
+
+    this.mriModal.querySelectorAll('[data-mri-tab]').forEach((btn) => {
+      const isAct = btn.dataset.mriTab === active;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+    });
+
+    const fPosi = this.mriModal.querySelector('#iframeMriPosicoil');
+    const fPlan = this.mriModal.querySelector('#iframeMriPlanificador');
+    if (active === 'posicoil') {
+      if (!this._mriLoaded.posicoil) {
+        fPosi.src = MRI_SIM_URLS.posicoil;
+        this._mriLoaded.posicoil = true;
+      }
+      fPosi.classList.remove('hidden');
+      fPlan.classList.add('hidden');
+    } else {
+      if (!this._mriLoaded.planificador) {
+        fPlan.src = MRI_SIM_URLS.planificador;
+        this._mriLoaded.planificador = true;
+      }
+      fPlan.classList.remove('hidden');
+      fPosi.classList.add('hidden');
+    }
+  }
+
+  showMRIModal(tab = 'posicoil', mriState = null) {
+    this.hideAllPanels();
+    this.setMRITab(tab);
+    if (mriState) this.syncMRIState(mriState);
+    this.mriModal.classList.remove('hidden');
+  }
+
+  syncMRIState(mriState) {
+    if (!this.mriModal || !mriState) return;
+    const activeCoil = String(mriState.activeCoil || 'head').toLowerCase();
+    this.mriModal.querySelectorAll('[data-mri-coil]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.mriCoil === activeCoil);
+    });
+    const pill = this.mriModal.querySelector('#mriStatusPill');
+    if (pill) {
+      const status = mriState.statusText || `${mriState.region || 'Cerebro'} · ${mriState.sequence || 'T2'}`;
+      pill.textContent = mriState.scanning ? `🧲 ADQUIRIENDO · ${status}` : `🧲 ${status}`;
+      pill.classList.toggle('scanning', !!mriState.scanning);
+    }
+  }
+
+  showOrderModal(clinicalCase, save, difficulty = 'free') {
+    this.hideAllPanels();
+    this.root.querySelector('#ordUrgency').textContent = clinicalCase.urgency;
+    this.root.querySelector('#ordTitle').textContent = `${clinicalCase.index}. ${clinicalCase.title}`;
+    this.root.querySelector('#ordPatient').textContent = clinicalCase.patient;
+    this.root.querySelector('#ordIndication').textContent = clinicalCase.indication;
+    this.root.querySelector('#ordRegion').textContent = clinicalCase.regionLabel;
+    this.root.querySelector('#ordLandmark').textContent = clinicalCase.landmarkLabel;
+
+    // Tags de perfil del paciente y contraste en encabezado
+    const tagsEl = this.root.querySelector('#ordPatientTags');
+    const tagsHtml = [];
+    if (clinicalCase.contrast?.required) {
+      tagsHtml.push('<span class="tag-clinical tag-contrast">💉 Contraste IV</span>');
+    }
+    const som = SOMATOTYPE_META[clinicalCase.patientProfile?.somatotype];
+    if (som) {
+      tagsHtml.push(`<span class="tag-clinical ${som.cls}">${som.label}</span>`);
+    }
+    tagsEl.innerHTML = tagsHtml.join('');
+
+    // Resumen de contraste / vía IV
+    const contrastInfo = this.root.querySelector('#ordContrastInfo');
+    if (clinicalCase.contrast?.required) {
+      const ph = PHASE_LABELS[clinicalCase.contrast.phase] || clinicalCase.contrast.phase;
+      const flow = clinicalCase.contrast.flowMlS ? `${clinicalCase.contrast.flowMlS} mL/s` : '';
+      const vol = clinicalCase.contrast.volumeMl ? ` (${clinicalCase.contrast.volumeMl} mL)` : '';
+      contrastInfo.textContent = `Requerido — Fase ${ph}${flow ? ` · ${flow}` : ''}${vol} · Vía IV instalada`;
+    } else {
+      contrastInfo.textContent = clinicalCase.patientProfile?.hasIVLine
+        ? 'No requerido (estudio simple; vía IV presente por protocolo)'
+        : 'Sin contraste IV (estudio simple)';
+    }
+
+    // Estadísticas de Guardia
+    const shiftStatsEl = this.root.querySelector('#ordShiftStats');
+    shiftStatsEl.textContent = `🏆 Mejor racha: ${save.data.bestStreak || 0} · Guardias: ${save.data.shiftRuns || 0}`;
+
+    // Selector de dificultad / guardia
+    const diffGrid = this.root.querySelector('#ordDifficultyGrid');
+    diffGrid.innerHTML = '';
+    const modeKeys = DIFFICULTY_MODES ? Object.keys(DIFFICULTY_MODES) : ['free', 'residente', 'urgencia'];
+    for (const mKey of modeKeys) {
+      const info = getModeInfo(mKey);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.diff = mKey;
+      btn.className = `diff-btn diff-${mKey}` + (mKey === difficulty ? ' active' : '');
+      btn.innerHTML = `<strong>${info.short}</strong><span>${info.desc}</span>`;
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onSelectDifficulty?.(mKey);
+      });
+      diffGrid.appendChild(btn);
+    }
+
+    // Lista de 10 casos
+    const completedCount = save.getCompletedCount ? save.getCompletedCount() : (save.data.completed?.length || 0);
+    this.root.querySelector('#ordCasesTitle').textContent =
+      `Protocolos disponibles (${CT_CASES.length} casos · Completados ${completedCount}/${CT_CASES.length}):`;
+
+    const grid = this.root.querySelector('#ordCasesGrid');
+    grid.innerHTML = '';
+    for (const c of CT_CASES) {
+      const best = save.getBest(c.id);
+      const stars = best ? `${'⭐'.repeat(best.stars)} (${best.score})` : 'Sin completar';
+      const badges = [];
+      if (c.contrast?.required) badges.push('<span class="mini-badge b-contrast" title="Requiere Contraste IV">💉</span>');
+      const sMeta = SOMATOTYPE_META[c.patientProfile?.somatotype];
+      if (sMeta && sMeta.miniCls) {
+        badges.push(`<span class="mini-badge ${sMeta.miniCls}">${sMeta.badge}</span>`);
+      }
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'case-chip' + (c.id === clinicalCase.id ? ' active' : '');
+      btn.innerHTML = `
+        <div class="case-chip-top">
+          <strong>${c.index}. ${c.title}</strong>
+          <div class="case-chip-badges">${badges.join('')}</div>
+        </div>
+        <div class="case-chip-meta">
+          <span>${stars}</span>
+          <span>${c.regionLabel ? c.regionLabel.split('(')[0].trim() : ''}</span>
+        </div>
+      `;
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onSelectCase?.(c.id);
+      });
+      grid.appendChild(btn);
+    }
+
+    this.orderModal.classList.remove('hidden');
+  }
+
+  setActiveCamPreset(preset) {
+    this.gantryPanel.querySelectorAll('[data-cam]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.cam === preset);
+    });
+  }
+
+  setGantryTransparentUI(isTransparent) {
+    const btn = this.gantryPanel.querySelector('#btnToggleGantryVis');
+    if (!btn) return;
+    btn.classList.toggle('active', !!isTransparent);
+    btn.textContent = isTransparent ? '👁️ Transp.: ON' : '👁️ Escáner';
+  }
+
+  showGantryPanel(clinicalCase, state) {
+    this.hideAllPanels();
+    this.gantryPanel.querySelector('#ganCaseTitle').textContent = `${clinicalCase.index}. ${clinicalCase.title}`;
+    const metaParts = [clinicalCase.patient];
+    const som = SOMATOTYPE_META[clinicalCase.patientProfile?.somatotype];
+    if (som) metaParts.push(som.label);
+    if (clinicalCase.patientProfile?.hasIVLine) metaParts.push('💉 Vía IV');
+    this.gantryPanel.querySelector('#ganPatientMeta').textContent = metaParts.join(' · ');
+    this.gantryPanel.querySelector('#ganHint').textContent = `💡 ${clinicalCase.hintText}`;
+    this.syncGantryControls(state);
+    this.gantryPanel.classList.remove('hidden');
+  }
+
+  syncGantryControls(state) {
+    this.gantryPanel.querySelectorAll('[data-orient]').forEach((b) => b.classList.toggle('active', b.dataset.orient === state.orientation));
+    this.gantryPanel.querySelectorAll('[data-arms]').forEach((b) => b.classList.toggle('active', b.dataset.arms === state.arms));
+    this.gantryPanel.querySelectorAll('[data-acc]').forEach((b) => b.classList.toggle('active', b.dataset.acc === state.accessory));
+
+    const lBtn = this.gantryPanel.querySelector('#btnToggleLasers');
+    lBtn.textContent = state.lasersOn ? '🔴 Láseres: ON' : '⚪ Láseres: OFF';
+    lBtn.classList.toggle('active', state.lasersOn);
+
+    const gBtn = this.gantryPanel.querySelector('#btnToggleGuides');
+    gBtn.textContent = state.guidesVisible ? '🎯 Guías: ON' : '🎯 Guías: OFF';
+    gBtn.classList.toggle('active', state.guidesVisible);
+
+    this.gantryPanel.querySelector('#rngTableY').value = String(state.tableYCm);
+    this.gantryPanel.querySelector('#valYCm').textContent = `${state.tableYCm} cm`;
+    this.gantryPanel.querySelector('#rngTableZ').value = String(state.tableZCm);
+    this.gantryPanel.querySelector('#valZCm').textContent = `${state.tableZCm} cm`;
+    this.gantryPanel.querySelector('#rngTilt').value = String(state.tiltDeg);
+    this.gantryPanel.querySelector('#valTilt').textContent = `${state.tiltDeg}°`;
+
+    const zBtn = this.gantryPanel.querySelector('#btnZeroTable');
+    zBtn.textContent = state.zeroed ? '✓ Cero Fijado' : '⌖ Fijar Cero (Zero)';
+    zBtn.classList.toggle('active', state.zeroed);
+  }
+
+  showConsoleModal(clinicalCase, state, hasPositioned, doseMetrics) {
+    this.hideAllPanels();
+    this.consoleModal.querySelector('#conTitle').textContent = `Consola TC — ${clinicalCase.title}`;
+    this.consoleModal.querySelector('#conSummary').textContent =
+      `Posición actual: ${state.orientation} · Brazos: ${state.arms === 'up' ? 'Arriba' : 'Abajo'} · Y=${state.tableYCm} cm · Z=${state.tableZCm} cm · Tilt=${state.tiltDeg}°`;
+    this.consoleModal.querySelector('#conWarn').classList.toggle('hidden', hasPositioned);
+    this.syncConsoleAll(clinicalCase, state, doseMetrics);
+    this.consoleModal.classList.remove('hidden');
+  }
+
+  syncConsoleAll(clinicalCase, state, doseMetrics) {
+    this.syncConsoleScout(clinicalCase, state);
+    this.syncConsoleTech(clinicalCase, state, doseMetrics);
+  }
+
+  syncConsoleTech(clinicalCase, state, doseMetrics) {
+    const kV = state.kV ?? 120;
+    const mAs = state.mAs ?? 180;
+    const pitch = state.pitch ?? 1.0;
+    const contrastEnabled = !!state.contrastEnabled;
+    const contrastPhase = state.contrastPhase || 'none';
+    const contrastFlow = state.contrastFlow ?? 3.5;
+
+    // kV buttons
+    this.consoleModal.querySelectorAll('[data-kv]').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.kv) === kV);
+    });
+
+    // mAs & Pitch sliders
+    this.consoleModal.querySelector('#rngMas').value = String(mAs);
+    this.consoleModal.querySelector('#valMas').textContent = `${mAs} mAs`;
+    this.consoleModal.querySelector('#rngPitch').value = String(pitch);
+    this.consoleModal.querySelector('#valPitch').textContent = pitch.toFixed(2);
+
+    // Patient IV line indicator
+    const hasIV = !!clinicalCase.patientProfile?.hasIVLine;
+    const ivBadge = this.consoleModal.querySelector('#conIvLineBadge');
+    ivBadge.textContent = hasIV ? '🟢 Vía IV permeable' : '⚪ Sin vía IV';
+    ivBadge.className = `iv-line-pill ${hasIV ? 'has-iv' : 'no-iv'}`;
+
+    // Contrast toggle + phase + flow
+    const cBtn = this.consoleModal.querySelector('#btnToggleContrast');
+    cBtn.textContent = contrastEnabled ? '💉 Contraste IV: ON' : '⚪ Contraste IV: OFF';
+    cBtn.classList.toggle('contrast-on', contrastEnabled);
+
+    this.consoleModal.querySelectorAll('[data-phase]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.phase === contrastPhase);
+    });
+
+    const flowGrp = this.consoleModal.querySelector('#conFlowGroup');
+    flowGrp.classList.toggle('ctrl-disabled', !contrastEnabled);
+    this.consoleModal.querySelector('#rngContrastFlow').value = String(contrastFlow);
+    this.consoleModal.querySelector('#valContrastFlow').textContent = `${contrastFlow.toFixed(1)} mL/s`;
+
+    // Fire button & confirm banner
+    const confirmBtn = this.consoleModal.querySelector('#btnConfirmPlan');
+    const fireBtn = this.consoleModal.querySelector('#btnFireRX');
+    const readyBanner = this.consoleModal.querySelector('#conReadyBanner');
+    const lmBtn = this.consoleModal.querySelector('#btnToggleScoutLandmarks');
+
+    lmBtn.classList.toggle('active', !!state.showScoutLandmarks);
+    lmBtn.textContent = state.showScoutLandmarks ? '👁️ Hitos: ON' : '👁️ Hitos Anatómicos';
+
+    confirmBtn.classList.toggle('active', !!state.planConfirmed);
+    confirmBtn.textContent = state.planConfirmed ? '✓ PLAN CONFIRMADO' : '2. ✓ CONFIRMAR PLAN';
+
+    fireBtn.classList.toggle('btn-scan-ready', !!state.planConfirmed);
+    fireBtn.textContent = contrastEnabled
+      ? '3. 💉+☢️ SCAN / INYECTAR RX'
+      : '3. ☢️ SCAN / DISPARAR RX';
+
+    if (!state.scoutAcquired) {
+      readyBanner.textContent = '1. Adquiere el Topograma y ajusta la caja amarilla sobre el paciente';
+      readyBanner.className = 'scan-ready-banner';
+    } else if (!state.planConfirmed) {
+      readyBanner.textContent = '2. Arrastra la caja amarilla (Inicio/Fin, DFOV, Tilt) y pulsa CONFIRMAR PLAN';
+      readyBanner.className = 'scan-ready-banner pending';
+    } else {
+      readyBanner.textContent = '✅ Esperando inicio de barrido — Presiona 3. SCAN / DISPARAR RX';
+      readyBanner.className = 'scan-ready-banner ready';
+    }
+
+    // Live Dose Telemetry via computeDoseMetrics
+    const dm = doseMetrics || (typeof computeDoseMetrics === 'function' ? computeDoseMetrics(state, clinicalCase) : null);
+    this._renderDoseElements(dm, {
+      ctdiEl: this.consoleModal.querySelector('#doseCtdi'),
+      dlpEl: this.consoleModal.querySelector('#doseDlp'),
+      msvEl: this.consoleModal.querySelector('#doseMsv'),
+      alaraEl: this.consoleModal.querySelector('#doseAlaraPill'),
+    });
+  }
+
+  _renderDoseElements(dm, { ctdiEl, dlpEl, msvEl, alaraEl }) {
+    if (!dm) {
+      if (ctdiEl) ctdiEl.textContent = '— mGy';
+      if (dlpEl) dlpEl.textContent = '— mGy·cm';
+      if (msvEl) msvEl.textContent = '— mSv';
+      if (alaraEl) {
+        alaraEl.textContent = 'ALARA';
+        alaraEl.className = 'alara-pill alara-ok';
+      }
+      return;
+    }
+    if (ctdiEl) ctdiEl.textContent = `${formatNum(dm.ctdiVol, 1)} mGy`;
+    if (dlpEl) dlpEl.textContent = `${formatNum(dm.dlp, 0)} mGy·cm`;
+    if (msvEl) msvEl.textContent = `${formatNum(dm.effectiveMSv, 2)} mSv`;
+    if (alaraEl) {
+      const status = dm.alaraStatus === 'danger' ? 'danger' : dm.alaraStatus === 'warn' ? 'warn' : 'ok';
+      alaraEl.textContent = dm.alaraLabel || (status === 'ok' ? 'ALARA Óptimo' : status === 'warn' ? 'Dosis Elevada' : 'Alerta ALARA');
+      alaraEl.className = `alara-pill alara-${status}`;
+    }
+  }
+
+  syncConsoleScout(clinicalCase, state) {
+    this._lastScoutCase = clinicalCase;
+    this._lastScoutState = state;
+
+    const zMin = clinicalCase?.scoutCrop?.zMin ?? -82;
+    const zMax = clinicalCase?.scoutCrop?.zMax ?? 60;
+    const rStartEl = this.consoleModal.querySelector('#rngRangeStart');
+    const rEndEl = this.consoleModal.querySelector('#rngRangeEnd');
+    rStartEl.min = String(zMin); rStartEl.max = String(zMax);
+    rEndEl.min = String(zMin); rEndEl.max = String(zMax);
+    rStartEl.value = String(state.rangeStart);
+    rEndEl.value = String(state.rangeEnd);
+
+    this.consoleModal.querySelector('#valRangeStart').textContent = `${state.rangeStart} cm`;
+    this.consoleModal.querySelector('#valRangeEnd').textContent = `${state.rangeEnd} cm`;
+
+    const sfovMm = Math.max(240, Math.min(500, Number(state.sfovMm) || 400));
+    const fovMm = Math.min(sfovMm, Math.round(state.fovMm || clinicalCase?.planTarget?.fovMm || 240));
+    const sliceMm = Number(state.sliceMm) || 5.0;
+    const tiltDeg = Number(state.tiltDeg) || 0;
+    const scanMode = state.scanMode || 'Helical';
+    const rangeMm = Math.max(10, Math.round(Math.abs(state.rangeEnd - state.rangeStart) * 10));
+    const sliceCount = Math.max(1, Math.round(rangeMm / sliceMm));
+
+    const fovSlider = this.consoleModal.querySelector('#rngFovMm');
+    fovSlider.max = String(sfovMm);
+    fovSlider.value = String(fovMm);
+    this.consoleModal.querySelector('#valFovMm').textContent = `${fovMm} mm`;
+    this.consoleModal.querySelector('#rngPlanTilt').value = String(tiltDeg);
+    this.consoleModal.querySelector('#valPlanTilt').textContent = `${tiltDeg}°`;
+    this.consoleModal.querySelector('#conSeriesSummary').textContent = `SFOV ${sfovMm} · Rango ${rangeMm} mm · ${sliceCount} cortes`;
+
+    this.consoleModal.querySelectorAll('[data-sfov]').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.sfov) === sfovMm);
+    });
+    this.consoleModal.querySelectorAll('[data-scanmode]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.scanmode === scanMode);
+    });
+    this.consoleModal.querySelectorAll('[data-slice]').forEach((b) => {
+      b.classList.toggle('active', Math.abs(Number(b.dataset.slice) - sliceMm) < 0.05);
+    });
+
+    const views = clinicalCase?.scoutViews || ['LAT', 'AP'];
+    const showAP = views.includes('AP');
+    const scoutBox = this.consoleModal.querySelector('.scout-box');
+    const cLAT = this.consoleModal.querySelector('#scoutCanvasLAT');
+    const cAP = this.consoleModal.querySelector('#scoutCanvasAP');
+    const btnAp = this.consoleModal.querySelector('#btnLoadScoutAp');
+
+    scoutBox.classList.toggle('single-scout', !showAP);
+    cAP.classList.toggle('hidden', !showAP);
+    if (btnAp) btnAp.classList.toggle('hidden', !showAP);
+
+    if (state.scoutAcquired) {
+      const scoutOpts = { syncZCm: this._hoverSyncZCm };
+      renderScout(cLAT, clinicalCase, state, 'LAT', scoutOpts);
+      if (showAP) renderScout(cAP, clinicalCase, state, 'AP', scoutOpts);
+    } else {
+      const placeholders = showAP
+        ? [[cLAT, 'SCANOGRAM LAT (Pulsa 1. Adquirir)'], [cAP, 'SCANOGRAM AP (Pulsa 1. Adquirir)']]
+        : [[cLAT, 'SCANOGRAM LAT (Pulsa 1. Adquirir)']];
+      for (const [cv, lbl] of placeholders) {
+        const g = cv.getContext('2d');
+        g.fillStyle = '#030710';
+        g.fillRect(0, 0, cv.width, cv.height);
+        g.strokeStyle = 'rgba(56, 189, 248, 0.12)';
+        g.strokeRect(4, 4, cv.width - 8, cv.height - 8);
+        g.fillStyle = '#64748b';
+        g.font = 'bold 12px monospace';
+        g.textAlign = 'center';
+        g.fillText(lbl, cv.width / 2, cv.height / 2);
+        g.textAlign = 'left';
+      }
+    }
+  }
+
+  showResultsModal(clinicalCase, evalResult, isNewRecord, { timedOut = false, difficulty = 'free', streak = 0, bestStreak = 0 } = {}) {
+    this.hideAllPanels();
+    this.resultsModal.querySelector('#resStars').textContent = '⭐'.repeat(evalResult.stars) + '☆'.repeat(3 - evalResult.stars);
+
+    let title;
+    if (timedOut) {
+      title = '⏰ Tiempo de Guardia Agotado — Estudio Evaluado';
+    } else if (evalResult.score >= 850) {
+      title = '¡Posicionamiento y Técnica Clínica Excelentes!';
+    } else if (evalResult.score >= 620) {
+      title = 'Estudio Aceptable con Observaciones';
+    } else {
+      title = 'Requiere Corrección de Posicionamiento / Técnica';
+    }
+    this.resultsModal.querySelector('#resTitle').textContent = title;
+
+    const dosePctTxt = Number.isFinite(evalResult.doseImpactPct) && evalResult.doseImpactPct !== 0
+      ? ` · Dosis ${evalResult.doseImpactPct > 0 ? '+' : ''}${Math.round(evalResult.doseImpactPct)}%`
+      : '';
+    this.resultsModal.querySelector('#resScoreLine').textContent =
+      `Puntuación: ${evalResult.score}/1000${isNewRecord ? ' · 🏆 ¡NUEVO RÉCORD!' : ''} · +${evalResult.coinsEarned} 🪙 · +${evalResult.xpEarned} XP${dosePctTxt}`;
+
+    // Strip de racha en modo Guardia
+    const streakStrip = this.resultsModal.querySelector('#resStreakStrip');
+    if (difficulty !== 'free') {
+      const mInfo = getModeInfo(difficulty);
+      streakStrip.classList.remove('hidden');
+      streakStrip.innerHTML = `
+        <span>${mInfo.short}</span>
+        <span>🔥 Racha actual: <strong>${streak}</strong> · 🏆 Mejor racha: <strong>${bestStreak}</strong></span>
+      `;
+    } else {
+      streakStrip.classList.add('hidden');
+    }
+
+    // Strip de resumen de dosis (CTDIvol, DLP, mSv, ALARA)
+    this._renderDoseElements(evalResult.doseMetrics, {
+      ctdiEl: this.resultsModal.querySelector('#resCtdi'),
+      dlpEl: this.resultsModal.querySelector('#resDlp'),
+      msvEl: this.resultsModal.querySelector('#resMsv'),
+      alaraEl: this.resultsModal.querySelector('#resAlaraPill'),
+    });
+
+    renderAxialResult(this.resultsModal.querySelector('#resAcquiredCanvas'), clinicalCase, evalResult, false);
+    renderAxialResult(this.resultsModal.querySelector('#resIdealCanvas'), clinicalCase, evalResult, true);
+
+    const list = this.resultsModal.querySelector('#resFeedbackList');
+    list.innerHTML = (evalResult.items || []).map((it) => `
+      <div class="fb-item ${it.ok ? 'ok' : 'warn'}">
+        <span>${it.ok ? '✅' : '⚠️'}</span>
+        <div><strong>${it.label}</strong><p>${it.detail}</p></div>
+      </div>
+    `).join('');
+
+    this.resultsModal.classList.remove('hidden');
+  }
+
+  setMRICamPreset(preset) {
+    this.mriGantryPanel.querySelectorAll('[data-mri-cam]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mriCam === preset);
+    });
+  }
+
+  setMagnetTransparentUI(isTransparent) {
+    const btn = this.mriGantryPanel.querySelector('#btnToggleMagnetVis');
+    if (!btn) return;
+    btn.classList.toggle('active', !!isTransparent);
+    btn.textContent = isTransparent ? '👁️ Transp.: ON' : '👁️ Imán';
+  }
+
+  showMRIGantryPanel(mriCase, mriState) {
+    this.hideAllPanels();
+    this.syncMRIGantryControls(mriCase, mriState);
+    this.mriGantryPanel.classList.remove('hidden');
+  }
+
+  syncMRIGantryControls(mriCase, mriState) {
+    if (!this.mriGantryPanel || !mriCase || !mriState) return;
+    this.mriGantryPanel.querySelector('#mriGanCaseTitle').textContent = mriCase.title;
+    this.mriGantryPanel.querySelector('#mriGanPatientMeta').textContent = `${mriCase.patient} · ${mriCase.urgency}`;
+    this.mriGantryPanel.querySelector('#mriGanCaseCounter').textContent = `Caso ${mriCase.index}/${MRI_CASES.length}`;
+    this.mriGantryPanel.querySelector('#mriGanSeqBadge').textContent = mriCase.sequence;
+    this.mriGantryPanel.querySelector('#mriGanHint').innerHTML =
+      `<b>Hito láser:</b> ${mriCase.landmarkLabel}<br><span>${mriCase.indication}</span>`;
+
+    // Antenas RF
+    this.mriGantryPanel.querySelectorAll('[data-mri-gcoil]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mriGcoil === mriState.activeCoil);
+    });
+
+    // Sub-configuración / lateralidad dinámica de la bobina activa
+    const cfgRow = this.mriGantryPanel.querySelector('#mriCoilConfigRow');
+    const coilObj = MRI_COIL_CATALOG.find((c) => c.id === mriState.activeCoil);
+    const configs = coilObj?.configs || [];
+    if (configs.length > 0) {
+      cfgRow.classList.remove('hidden');
+      cfgRow.innerHTML = configs.map((cf) => `
+        <button type="button" class="seg-btn${mriState.coilConfig === cf.id ? ' active' : ''}" data-mri-cfg="${cf.id}">${cf.label}</button>
+      `).join('');
+      cfgRow.querySelectorAll('[data-mri-cfg]').forEach((b) => {
+        b.addEventListener('click', () => {
+          this.audio.play('click');
+          this.cb.onMRIPosChange?.({ coilConfig: b.dataset.mriCfg });
+        });
+      });
+    } else {
+      cfgRow.classList.add('hidden');
+      cfgRow.innerHTML = '';
+    }
+
+    this.mriGantryPanel.querySelectorAll('[data-mri-entry]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mriEntry === mriState.entry);
+    });
+    this.mriGantryPanel.querySelectorAll('[data-mri-posture]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mriPosture === mriState.posture);
+    });
+    this.mriGantryPanel.querySelectorAll('[data-mri-arms]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mriArms === mriState.arms);
+    });
+
+    const padsBtn = this.mriGantryPanel.querySelector('#btnMriRfPads');
+    padsBtn.classList.toggle('active', !!mriState.rfPads);
+    padsBtn.textContent = mriState.rfPads ? '🛡️ Almohadillas RF: ON' : '🛡️ Almohadillas RF: OFF';
+
+    const earBtn = this.mriGantryPanel.querySelector('#btnMriEarProt');
+    earBtn.classList.toggle('active', !!mriState.earProtection);
+    earBtn.textContent = mriState.earProtection ? '🎧 Auditiva: ON' : '🎧 Auditiva: OFF';
+
+    const lasBtn = this.mriGantryPanel.querySelector('#btnMriLasers');
+    lasBtn.classList.toggle('active', !!mriState.lasersOn);
+    lasBtn.textContent = mriState.lasersOn ? '🔴 Láseres: ON' : '🔴 Láseres: OFF';
+
+    const guiBtn = this.mriGantryPanel.querySelector('#btnMriGuides');
+    guiBtn.classList.toggle('active', !!mriState.guidesVisible);
+    guiBtn.textContent = mriState.guidesVisible ? '🎯 Guías: ON' : '🎯 Guías: OFF';
+
+    this.mriGantryPanel.querySelector('#rngMriZ').value = String(mriState.tableZCm ?? 0);
+    this.mriGantryPanel.querySelector('#valMriZ').textContent = `${mriState.tableZCm ?? 0} cm${mriState.inIsocenter ? ' · ISO B0' : ''}`;
+    this.mriGantryPanel.querySelector('#rngMriX').value = String(mriState.tableXMm ?? 0);
+    this.mriGantryPanel.querySelector('#valMriX').textContent = `${mriState.tableXMm ?? 0} mm`;
+
+    const anatLbl = getLaserAnatomicalRegion(mriState.tableZCm, mriState.entry, mriState.arms);
+    this.mriGantryPanel.querySelector('#mriLaserReadout').textContent = anatLbl;
+    const safeBadge = this.mriGantryPanel.querySelector('#mriSafetyBadge');
+    const safeOk = !!mriState.rfPads && !!mriState.earProtection;
+    safeBadge.className = `mri-safety-pill ${safeOk ? 'ok' : 'warn'}`;
+    safeBadge.textContent = safeOk ? '🛡️ Bioseguridad OK' : '⚠️ Riesgo Bucle RF';
+  }
+
+  showMRIResultsModal(mriCase, evalRes) {
+    this.hideAllPanels();
+    this.mriResultsModal.querySelector('#mriResStars').textContent =
+      '⭐'.repeat(evalRes.stars) + '☆'.repeat(3 - evalRes.stars);
+    this.mriResultsModal.querySelector('#mriResTitle').textContent =
+      evalRes.score >= 840 ? '¡Posicionamiento RM 3.0T Excelente!'
+        : evalRes.score >= 620 ? 'Posicionamiento RM Aceptable'
+          : 'Requiere Ajustes de Bobina / Isocentro';
+    this.mriResultsModal.querySelector('#mriResScoreLine').textContent =
+      `${mriCase.title} · Puntuación: ${evalRes.score}/1000 · +${evalRes.coinsEarned} 🪙 · +${evalRes.xpEarned} XP`;
+
+    const list = this.mriResultsModal.querySelector('#mriResFeedbackList');
+    list.innerHTML = (evalRes.items || []).map((it) => `
+      <div class="fb-item ${it.ok ? 'ok' : 'warn'}">
+        <span>${it.ok ? '✅' : '⚠️'}</span>
+        <div><strong>${it.label}</strong><p>${it.detail}</p></div>
+      </div>
+    `).join('');
+
+    this.mriResultsModal.classList.remove('hidden');
+  }
+
+  showMRIPlannerModal(planCase, planState) {
+    this.hideAllPanels();
+    this.syncMRIPlanner(planCase, planState);
+    this.mriConsoleModal.classList.remove('hidden');
+  }
+
+  syncMRIPlanner(planCase, planState) {
+    if (!this.mriConsoleModal || !planCase || !planState) return;
+    this._lastMRIPlanCase = planCase;
+    this._lastMRIPlanState = planState;
+
+    const cov = computeCoverageMm(planState);
+    this.mriConsoleModal.querySelector('#mriPlanCaseTitle').textContent = planCase.title;
+    this.mriConsoleModal.querySelector('#mriPlanCasePatient').textContent = `${planCase.patient} · ${planCase.urgency}`;
+    this.mriConsoleModal.querySelector('#mriPlanCaseCounter').textContent = `Caso ${planCase.index}/${MRI_PLAN_CASES.length}`;
+    this.mriConsoleModal.querySelector('#mriPlanPlaneBadge').textContent = `PLANO ${planState.planeMode}`;
+    this.mriConsoleModal.querySelector('#mriPlanHintStrip').innerHTML =
+      `<b>Meta geométrica:</b> ${planCase.targetHint}`;
+
+    this.mriConsoleModal.querySelector('#mriGeoFovX').textContent = `${planState.fovXMm} mm`;
+    this.mriConsoleModal.querySelector('#mriGeoFovY').textContent = `${planState.fovYMm} mm`;
+    this.mriConsoleModal.querySelector('#mriGeoSlices').textContent = `${planState.slicesCount} (${cov}mm)`;
+    this.mriConsoleModal.querySelector('#mriGeoThick').textContent = `${Number(planState.sliceMm).toFixed(1)} mm`;
+    this.mriConsoleModal.querySelector('#mriGeoGap').textContent = `${Number(planState.sliceGapMm).toFixed(1)} mm`;
+
+    const lmBtn = this.mriConsoleModal.querySelector('#btnMriPlanLandmarks');
+    lmBtn.classList.toggle('active', !!planState.showLandmarks);
+    lmBtn.textContent = planState.showLandmarks ? '👁️ Ocultar Referencias' : '👁️ Mostrar Referencias Guía';
+
+    this.mriConsoleModal.querySelectorAll('[data-mri-plane]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mriPlane === planState.planeMode);
+    });
+    this.mriConsoleModal.querySelectorAll('[data-mri-phase]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mriPhase === planState.phaseAxis);
+    });
+    this.mriConsoleModal.querySelectorAll('[data-mri-seq]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.mriSeq === planState.sequenceType);
+    });
+
+    const setVal = (rngSel, valSel, val, suffix = '') => {
+      const el = this.mriConsoleModal.querySelector(rngSel);
+      if (el) el.value = String(val);
+      const out = this.mriConsoleModal.querySelector(valSel);
+      if (out) out.textContent = `${val}${suffix}`;
+    };
+    setVal('#rngMriSagAng', '#valMriSagAng', planState.sagAngleDeg ?? 0, '°');
+    setVal('#rngMriCorAng', '#valMriCorAng', planState.corAngleDeg ?? 0, '°');
+    setVal('#rngMriAxAng', '#valMriAxAng', planState.axAngleDeg ?? 0, '°');
+    setVal('#rngMriSlices', '#valMriSlices', planState.slicesCount ?? 20, '');
+    setVal('#rngMriFovX', '#valMriFovX', planState.fovXMm ?? 220, ' mm');
+    setVal('#rngMriFovY', '#valMriFovY', planState.fovYMm ?? 200, ' mm');
+    setVal('#rngMriThick', '#valMriThick', Number(planState.sliceMm ?? 4).toFixed(1), ' mm');
+    setVal('#rngMriGap', '#valMriGap', Number(planState.sliceGapMm ?? 0.8).toFixed(1), ' mm');
+
+    const opts = { syncNorm: this._mriPlanHoverNorm };
+    renderTriplanarLocalizer(this.mriConsoleModal.querySelector('#mriCanvasSag'), 'SAG', planCase, planState, opts);
+    renderTriplanarLocalizer(this.mriConsoleModal.querySelector('#mriCanvasCor'), 'COR', planCase, planState, opts);
+    renderTriplanarLocalizer(this.mriConsoleModal.querySelector('#mriCanvasAx'), 'AX', planCase, planState, opts);
+  }
+
+  showMRIPlanResultsModal(planCase, planState, evalRes) {
+    this.hideAllPanels();
+    this.mriPlanResultsModal.querySelector('#mriPlanResStars').textContent =
+      '⭐'.repeat(evalRes.stars) + '☆'.repeat(3 - evalRes.stars);
+    this.mriPlanResultsModal.querySelector('#mriPlanResTitle').textContent =
+      evalRes.score >= 840 ? '¡Planificación Triplanar RM Excelente!'
+        : evalRes.score >= 620 ? 'Planificación RM Aceptable'
+          : 'Requiere Ajuste de Angulación / Cobertura';
+    this.mriPlanResultsModal.querySelector('#mriPlanResScoreLine').textContent =
+      `${planCase.title} · Puntuación: ${evalRes.score}/1000 · +${evalRes.coinsEarned} 🪙 · +${evalRes.xpEarned} XP`;
+
+    renderMRIResultSlice(this.mriPlanResultsModal.querySelector('#mriPlanResAcqCanvas'), planCase, planState, evalRes, false);
+    renderMRIResultSlice(this.mriPlanResultsModal.querySelector('#mriPlanResIdealCanvas'), planCase, planState, evalRes, true);
+
+    const list = this.mriPlanResultsModal.querySelector('#mriPlanResFeedbackList');
+    list.innerHTML = (evalRes.items || []).map((it) => `
+      <div class="fb-item ${it.ok ? 'ok' : 'warn'}">
+        <span>${it.ok ? '✅' : '⚠️'}</span>
+        <div><strong>${it.label}</strong><p>${it.detail}</p></div>
+      </div>
+    `).join('');
+
+    this.mriPlanResultsModal.classList.remove('hidden');
+  }
+}

@@ -1,0 +1,758 @@
+* { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+html, body {
+  margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+  background: #0b1120; color: #f8fafc;
+  font-family: "Segoe UI", "Trebuchet MS", system-ui, -apple-system, sans-serif;
+  touch-action: none;
+}
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#ui-root { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+#hud { position: relative; width: 100%; height: 100%; }
+.hidden { display: none !important; }
+
+/* Pantalla de carga */
+#loading {
+  position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at top, #1e293b, #020617);
+  transition: opacity 0.35s ease;
+}
+#loading.fade-out { opacity: 0; pointer-events: none; }
+.loading-box { text-align: center; padding: 28px 34px; border-radius: 18px; background: rgba(15, 23, 42, 0.9); border: 2px solid #38bdf8; box-shadow: 0 20px 50px rgba(0,0,0,0.6); max-width: 90vw; }
+.loading-logo { display: flex; gap: 8px; justify-content: center; margin-bottom: 10px; }
+.loading-logo .b { width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; font-weight: 900; font-size: 22px; box-shadow: 0 4px 0 rgba(0,0,0,0.45); }
+.b1 { background: #0ea5e9; } .b2 { background: #22c55e; } .b3 { background: #f59e0b; color: #0f172a; } .b4 { background: #ec4899; }
+.loading-sub { font-weight: 800; letter-spacing: 2px; font-size: 13px; color: #7dd3fc; margin-bottom: 14px; }
+.loading-bar { width: 220px; height: 8px; border-radius: 99px; background: #1e293b; margin: 0 auto 10px; overflow: hidden; }
+.loading-fill { width: 60%; height: 100%; background: linear-gradient(90deg, #38bdf8, #34d399); border-radius: 99px; animation: pulseBar 1.2s infinite ease-in-out; }
+@keyframes pulseBar { 0% { transform: translateX(-60%); } 100% { transform: translateX(140%); } }
+.loading-msg { font-size: 13px; color: #cbd5e1; }
+#loading.error .loading-msg { color: #fca5a5; font-weight: 600; }
+
+/* HUD Superior */
+.hud-top {
+  position: absolute; top: 12px; left: 12px; right: 12px;
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap;
+}
+.hud-card, .hud-pill, .hud-btn { pointer-events: auto; }
+.mission-card {
+  background: rgba(15, 23, 42, 0.9); border: 2px solid rgba(56, 189, 248, 0.55);
+  border-radius: 14px; padding: 9px 14px; backdrop-filter: blur(8px);
+  box-shadow: 0 6px 0 rgba(2, 6, 23, 0.65);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.mission-head-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.case-badge { font-weight: 800; font-size: 14px; color: #e0f2fe; }
+.mode-badge {
+  font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px;
+  background: rgba(34, 197, 94, 0.16); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.45);
+}
+.mode-badge.mode-residente {
+  background: rgba(245, 158, 11, 0.18); color: #fde68a; border-color: rgba(245, 158, 11, 0.55);
+}
+.mode-badge.mode-urgencia {
+  background: rgba(239, 68, 68, 0.22); color: #fecaca; border-color: rgba(239, 68, 68, 0.65);
+}
+.mode-badge.mode-mri {
+  background: rgba(168, 85, 247, 0.24); color: #f5d0fe; border-color: rgba(192, 132, 252, 0.72);
+}
+.mission-card.is-mri {
+  background: rgba(24, 12, 46, 0.92);
+  border-color: rgba(192, 132, 252, 0.75);
+}
+.mri-mission-steps .step-mri-btn {
+  cursor: pointer;
+  border: 1px solid rgba(192, 132, 252, 0.55);
+  background: rgba(126, 34, 206, 0.28);
+  color: #f5d0fe;
+  transition: background 0.15s, border-color 0.15s, transform 0.08s;
+}
+.mri-mission-steps .step-mri-btn:hover {
+  background: rgba(147, 51, 234, 0.45);
+  border-color: #f0abfc;
+  color: #ffffff;
+}
+.mri-mission-steps .step-mri-btn.active {
+  background: linear-gradient(135deg, #7c3aed, #db2777);
+  border-color: #f5d0fe;
+  color: #ffffff;
+}
+.mri-mission-steps .step-mri-btn.done {
+  border-color: rgba(232, 121, 249, 0.85);
+}
+.streak-badge {
+  font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px;
+  background: rgba(251, 146, 60, 0.2); color: #fed7aa; border: 1px solid rgba(251, 146, 60, 0.55);
+}
+.mission-steps { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.mission-steps .step {
+  font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 8px;
+  background: #1e293b; color: #94a3b8; border: 1px solid #334155;
+}
+.mission-steps .step.active { background: #0284c7; color: #ffffff; border-color: #7dd3fc; }
+.mission-steps .step.done { background: #15803d; color: #dcfce7; border-color: #4ade80; }
+
+.hud-right-group { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.hud-pill {
+  background: rgba(15, 23, 42, 0.9); border: 2px solid #334155; border-radius: 12px;
+  padding: 7px 12px; font-weight: 800; font-size: 13px; box-shadow: 0 4px 0 rgba(2, 6, 23, 0.65);
+}
+.coin-pill { border-color: #facc15; color: #fef08a; }
+.rank-pill { border-color: #38bdf8; color: #bae6fd; }
+.timer-pill {
+  border-color: #22d3ee; color: #ecfeff; font-family: "Consolas", "Courier New", monospace;
+  font-size: 14px; letter-spacing: 0.5px;
+}
+.timer-pill.timer-warn { border-color: #f59e0b; color: #fde68a; background: rgba(120, 53, 15, 0.85); }
+.timer-pill.timer-danger {
+  border-color: #ef4444; color: #ffffff; background: rgba(185, 28, 28, 0.92);
+  box-shadow: 0 0 18px rgba(239, 68, 68, 0.8), 0 4px 0 rgba(69, 10, 10, 0.8);
+  animation: timerPulse 0.55s infinite alternate;
+}
+@keyframes timerPulse {
+  from { transform: scale(1); opacity: 0.88; }
+  to { transform: scale(1.06); opacity: 1; }
+}
+
+.hud-btn {
+  background: #1e293b; color: #f8fafc; border: 2px solid #475569; border-radius: 12px;
+  padding: 7px 12px; font-weight: 800; font-size: 13px; cursor: pointer;
+  box-shadow: 0 4px 0 #0f172a; transition: transform 0.08s, border-color 0.15s, background 0.15s;
+}
+.hud-btn:active { transform: translateY(2px); }
+.hud-btn.active {
+  background: #0284c7; border-color: #7dd3fc; color: #ffffff;
+  box-shadow: 0 4px 0 #0c4a6e;
+}
+
+/* Navegación rápida entre Ala TC y Ala RM 3.0T */
+.wing-nav {
+  display: inline-flex; gap: 6px; align-items: center;
+  background: rgba(15, 23, 42, 0.9); border: 2px solid #334155; border-radius: 14px;
+  padding: 3px; box-shadow: 0 4px 0 rgba(2, 6, 23, 0.65); pointer-events: auto;
+}
+.wing-btn {
+  padding: 5px 10px; border-radius: 10px; border: 1.5px solid transparent;
+  box-shadow: none; font-size: 12px; background: transparent; color: #cbd5e1;
+}
+.wing-btn:hover { background: rgba(51, 65, 85, 0.55); color: #ffffff; }
+.wing-btn.wing-tc.active {
+  background: rgba(2, 132, 199, 0.35); border-color: #38bdf8; color: #e0f2fe;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.3);
+}
+.wing-btn.wing-rm.active {
+  background: rgba(147, 51, 234, 0.38); border-color: #c084fc; color: #f5d0fe;
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.38);
+}
+
+/* Prompt contextual & Banner RX & Toast */
+.hud-prompt {
+  position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%);
+  background: rgba(15, 23, 42, 0.94); border: 2px solid #22d3ee; color: #ffffff;
+  padding: 10px 20px; border-radius: 999px; font-weight: 800; font-size: 14px;
+  box-shadow: 0 6px 24px rgba(34, 211, 238, 0.35); white-space: nowrap;
+}
+.xray-banner {
+  position: absolute; top: 88px; left: 50%; transform: translateX(-50%);
+  background: #b91c1c; border: 2px solid #fecaca; color: #ffffff;
+  padding: 10px 22px; border-radius: 12px; font-weight: 900; font-size: 14px;
+  letter-spacing: 0.5px; box-shadow: 0 0 28px rgba(239, 68, 68, 0.75);
+  animation: rxPulse 0.7s infinite alternate;
+  white-space: nowrap;
+}
+@keyframes rxPulse { from { opacity: 0.75; } to { opacity: 1; } }
+.hud-toast {
+  position: absolute; top: 88px; left: 50%; transform: translateX(-50%);
+  background: rgba(15, 23, 42, 0.95); border: 2px solid #34d399; color: #ecfdf5;
+  padding: 8px 16px; border-radius: 10px; font-weight: 700; font-size: 13px;
+  z-index: 40; max-width: 90vw; text-align: center;
+}
+
+/* Modales y Panel Gantry */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 30; pointer-events: auto;
+  background: rgba(2, 6, 23, 0.74); backdrop-filter: blur(4px);
+  display: flex; align-items: center; justify-content: center; padding: 14px;
+}
+.modal-card {
+  width: 100%; max-width: 680px; max-height: 92vh; overflow-y: auto;
+  background: #0f172a; border: 2px solid #38bdf8; border-radius: 18px;
+  padding: 18px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75);
+}
+.modal-wide { max-width: 920px; }
+.modal-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; border-bottom: 1px solid #1e293b; padding-bottom: 10px; margin-bottom: 12px; }
+.modal-header h2 { margin: 4px 0 2px; font-size: 18px; }
+.modal-header .sub { margin: 0; font-size: 12px; color: #94a3b8; }
+.header-tags { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.tag-clinical { display: inline-block; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.8px; padding: 2px 8px; border-radius: 6px; background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.4); }
+.tag-green { background: rgba(52, 211, 153, 0.18); color: #6ee7b7; border-color: rgba(52, 211, 153, 0.4); }
+.tag-contrast { background: rgba(6, 182, 212, 0.22); color: #67e8f9; border-color: rgba(34, 211, 238, 0.55); }
+.tag-pediatric { background: rgba(168, 85, 247, 0.22); color: #e9d5ff; border-color: rgba(192, 132, 252, 0.55); }
+.tag-bariatric { background: rgba(245, 158, 11, 0.22); color: #fde68a; border-color: rgba(251, 191, 36, 0.55); }
+.tag-elderly { background: rgba(148, 163, 184, 0.22); color: #e2e8f0; border-color: rgba(148, 163, 184, 0.5); }
+.close-btn { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; border-radius: 8px; width: 32px; height: 32px; cursor: pointer; font-weight: 800; flex-shrink: 0; }
+
+.info-box { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 11px 13px; margin-bottom: 10px; font-size: 13px; line-height: 1.45; }
+.info-box p { margin: 4px 0; color: #cbd5e1; }
+.meta-line { margin-top: 4px; font-size: 12px; color: #7dd3fc; }
+
+/* Selector de Dificultad / Guardia */
+.difficulty-section { margin-bottom: 12px; }
+.section-head-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0 6px; }
+.cases-list-title { font-size: 11px; font-weight: 800; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.6px; }
+.shift-stats-mini { font-size: 11px; color: #fde68a; font-weight: 700; }
+.difficulty-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.diff-btn {
+  text-align: left; background: #1e293b; border: 1.5px solid #334155; color: #e2e8f0;
+  border-radius: 10px; padding: 8px 10px; cursor: pointer; display: flex; flex-direction: column; gap: 3px;
+  transition: border-color 0.15s, background 0.15s;
+}
+.diff-btn strong { font-size: 12px; }
+.diff-btn span { font-size: 10.5px; color: #94a3b8; line-height: 1.25; }
+.diff-btn.active { border-color: #22d3ee; background: rgba(14, 165, 233, 0.22); }
+.diff-btn.active.diff-residente { border-color: #f59e0b; background: rgba(245, 158, 11, 0.18); }
+.diff-btn.active.diff-urgencia { border-color: #ef4444; background: rgba(239, 68, 68, 0.2); }
+
+/* Lista de 10 casos */
+.cases-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; margin-bottom: 12px; }
+.case-chip {
+  text-align: left; background: #1e293b; border: 1.5px solid #334155; color: #e2e8f0;
+  border-radius: 10px; padding: 8px 10px; cursor: pointer; display: flex; flex-direction: column; gap: 4px;
+}
+.case-chip-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+.case-chip strong { font-size: 12px; line-height: 1.25; }
+.case-chip-badges { display: flex; gap: 4px; flex-wrap: wrap; flex-shrink: 0; }
+.mini-badge {
+  font-size: 10px; font-weight: 800; padding: 1px 5px; border-radius: 5px;
+  background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35);
+}
+.mini-badge.b-contrast { background: rgba(6, 182, 212, 0.2); color: #67e8f9; border-color: rgba(34, 211, 238, 0.5); }
+.mini-badge.b-pediatric { background: rgba(168, 85, 247, 0.22); color: #e9d5ff; border-color: rgba(192, 132, 252, 0.5); }
+.mini-badge.b-bariatric { background: rgba(245, 158, 11, 0.22); color: #fde68a; border-color: rgba(251, 191, 36, 0.5); }
+.case-chip-meta { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #94a3b8; }
+.case-chip.active { border-color: #22d3ee; background: rgba(14, 165, 233, 0.22); }
+
+.modal-footer { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.btn-primary, .btn-secondary, .btn-danger {
+  border: none; border-radius: 10px; padding: 10px 14px; font-weight: 800; font-size: 13px; cursor: pointer;
+}
+.btn-primary { background: linear-gradient(135deg, #22d3ee, #0284c7); color: #020617; }
+.btn-secondary { background: #1e293b; color: #e2e8f0; border: 1px solid #475569; }
+.btn-danger { background: linear-gradient(135deg, #f59e0b, #ef4444); color: #ffffff; }
+.btn-secondary.active { background: #0284c7; border-color: #7dd3fc; color: #ffffff; }
+.full-w { width: 100%; }
+
+/* Panel Lateral Gantry */
+.gantry-panel {
+  position: fixed; top: 76px; right: 12px; bottom: 12px; width: 344px; max-width: calc(100vw - 24px);
+  z-index: 25; pointer-events: auto; overflow-y: auto;
+  background: rgba(15, 23, 42, 0.94); border: 2px solid #38bdf8; border-radius: 16px;
+  padding: 13px; display: flex; flex-direction: column; gap: 10px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.7);
+}
+.panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.panel-kicker { font-size: 10px; font-weight: 800; color: #38bdf8; letter-spacing: 1px; }
+.panel-head h3 { margin: 2px 0 0; font-size: 15px; }
+.cam-presets { display: flex; align-items: center; gap: 5px; font-size: 11px; color: #94a3b8; flex-wrap: wrap; }
+.cam-btn { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; border-radius: 6px; padding: 4px 7px; font-size: 11px; font-weight: 700; cursor: pointer; }
+.cam-btn.active { background: #0284c7; color: #ffffff; border-color: #7dd3fc; }
+.hint-strip { font-size: 11px; line-height: 1.35; background: rgba(250, 204, 21, 0.12); border: 1px solid rgba(250, 204, 21, 0.35); color: #fef08a; padding: 7px 9px; border-radius: 9px; }
+
+.ctrl-group { display: flex; flex-direction: column; gap: 5px; }
+.ctrl-group label, .slider-head { font-size: 11px; font-weight: 700; color: #cbd5e1; display: flex; justify-content: space-between; align-items: center; }
+.slider-head strong { color: #38bdf8; font-family: monospace; }
+.seg-row { display: flex; gap: 5px; }
+.seg-btn { flex: 1; background: #1e293b; color: #cbd5e1; border: 1px solid #334155; border-radius: 8px; padding: 6px 4px; font-size: 11px; font-weight: 700; cursor: pointer; }
+.seg-btn.active { background: #0284c7; color: #ffffff; border-color: #7dd3fc; }
+.ctrl-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.toggle-btn { background: #1e293b; color: #cbd5e1; border: 1px solid #475569; border-radius: 8px; padding: 7px; font-size: 12px; font-weight: 800; cursor: pointer; }
+.toggle-btn.active { background: rgba(239, 68, 68, 0.22); border-color: #fb7185; color: #ffffff; }
+.toggle-btn.contrast-on { background: rgba(6, 182, 212, 0.26); border-color: #22d3ee; color: #ecfeff; }
+.slider-row { display: flex; align-items: center; gap: 6px; }
+.slider-row input[type="range"], .ctrl-group input[type="range"] { flex: 1; accent-color: #22d3ee; }
+.nudge-btn { background: #1e293b; color: #e2e8f0; border: 1px solid #475569; border-radius: 6px; padding: 3px 7px; font-size: 11px; font-weight: 800; cursor: pointer; }
+
+/* Consola Scout, Parámetros Técnicos, Contraste IV y Telemetría de Dosis */
+.warn-strip { background: rgba(245, 158, 11, 0.16); border: 1px solid #f59e0b; color: #fde68a; border-radius: 10px; padding: 8px 10px; font-size: 12px; margin-bottom: 10px; }
+.modal-console { max-width: 1080px; padding: 14px 16px; }
+.modal-console .modal-header { padding-bottom: 7px; margin-bottom: 8px; }
+.console-toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.console-toolbar .btn-primary, .console-toolbar .btn-secondary, .console-toolbar .toggle-btn { padding: 6px 10px; font-size: 12px; }
+.console-grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 12px; align-items: start; }
+.console-grid-planner { grid-template-columns: 1.38fr 0.95fr; }
+.console-left { display: flex; flex-direction: column; gap: 7px; }
+.scout-box { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.scout-box.single-scout { grid-template-columns: 1fr; justify-items: center; }
+.scout-box canvas { width: 100%; height: auto; border-radius: 10px; border: 1.5px solid #334155; background: #030710; touch-action: none; }
+.scout-box.single-scout canvas { max-width: 390px; }
+.scout-drag-legend {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center;
+  font-size: 11px; color: #94a3b8; background: rgba(15, 23, 42, 0.85);
+  border: 1px solid #1e293b; border-radius: 8px; padding: 5px 8px;
+}
+.scout-drag-legend strong { color: #facc15; }
+.series-table-card {
+  background: rgba(15, 23, 42, 0.85); border: 1.5px solid #334155; border-radius: 12px;
+  padding: 7px 10px; display: flex; flex-direction: column; gap: 6px;
+}
+.series-meta { font-family: "Consolas", monospace; color: #34d399; font-size: 11px; text-transform: none; letter-spacing: 0; }
+.series-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.dose-bar-compact { margin-top: 0; grid-template-columns: repeat(3, 1fr); }
+.dose-bar-compact .alara-pill { grid-column: span 3; }
+.scan-ready-banner {
+  background: rgba(30, 41, 59, 0.85); border: 1px solid #475569; color: #cbd5e1;
+  border-radius: 10px; padding: 8px 10px; font-size: 11.5px; font-weight: 700; text-align: center;
+}
+.scan-ready-banner.pending { background: rgba(250, 204, 21, 0.12); border-color: #facc15; color: #fef08a; }
+.scan-ready-banner.ready { background: rgba(16, 185, 129, 0.18); border-color: #34d399; color: #6ee7b7; }
+.confirm-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.btn-scan-ready { box-shadow: 0 0 18px rgba(245, 158, 11, 0.65); border: 2px solid #fde047 !important; }
+.console-controls { display: flex; flex-direction: column; gap: 7px; }
+.console-card {
+  background: rgba(30, 41, 59, 0.72); border: 1px solid #334155; border-radius: 12px;
+  padding: 8px 10px; display: flex; flex-direction: column; gap: 6px;
+}
+.console-card-title {
+  font-size: 11px; font-weight: 800; color: #7dd3fc; text-transform: uppercase; letter-spacing: 0.7px;
+  display: flex; justify-content: space-between; align-items: center; gap: 6px;
+}
+.iv-line-pill {
+  font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+  text-transform: none; letter-spacing: 0;
+}
+.iv-line-pill.has-iv { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.5); }
+.iv-line-pill.no-iv { background: rgba(100, 116, 139, 0.22); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.35); }
+.ctrl-disabled { opacity: 0.45; pointer-events: none; }
+.info-mini { font-size: 11px; color: #94a3b8; line-height: 1.35; }
+
+/* Live Dose Telemetry Bar & Results Dose Strip */
+.dose-bar {
+  display: grid; grid-template-columns: repeat(3, minmax(88px, auto)) 1fr; gap: 10px; align-items: center;
+  background: #020617; border: 1.5px solid #334155; border-radius: 12px; padding: 9px 11px;
+  margin-top: 10px;
+}
+.dose-metric { display: flex; flex-direction: column; gap: 2px; }
+.dose-metric span { font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.4px; }
+.dose-metric strong { font-size: 14px; font-family: "Consolas", "Courier New", monospace; color: #e0f2fe; }
+.alara-pill {
+  font-size: 11px; font-weight: 800; padding: 6px 10px; border-radius: 10px;
+  line-height: 1.25; text-align: center; border: 1.5px solid transparent;
+}
+.alara-ok { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; border-color: #10b981; }
+.alara-warn { background: rgba(245, 158, 11, 0.2); color: #fde68a; border-color: #f59e0b; }
+.alara-danger { background: rgba(239, 68, 68, 0.24); color: #fecaca; border-color: #ef4444; }
+
+/* Resultados */
+.stars-row { font-size: 24px; }
+.results-streak-strip {
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+  background: rgba(251, 146, 60, 0.14); border: 1px solid rgba(251, 146, 60, 0.45);
+  color: #fed7aa; border-radius: 10px; padding: 8px 12px; font-size: 12px; font-weight: 700;
+  margin-bottom: 10px;
+}
+.results-dose-strip { margin-top: 0; margin-bottom: 12px; }
+.results-grid { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: start; }
+.slices-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.slice-card { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.slice-card span { font-size: 11px; font-weight: 700; color: #94a3b8; }
+.slices-compare canvas { border-radius: 10px; border: 1px solid #334155; display: block; background: #020617; }
+.feedback-list { display: flex; flex-direction: column; gap: 7px; max-height: 290px; overflow-y: auto; padding-right: 4px; }
+.fb-item { display: flex; gap: 8px; align-items: flex-start; padding: 7px 9px; border-radius: 9px; font-size: 12px; }
+.fb-item.ok { background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.35); }
+.fb-item.warn { background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.4); }
+.fb-item strong { display: block; font-size: 12px; }
+.fb-item p { margin: 2px 0 0; font-size: 11px; color: #cbd5e1; }
+
+/* Controles Táctiles */
+#touch-controls { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
+.joy-base {
+  position: fixed; width: 120px; height: 120px; border-radius: 50%; transform: translate(-50%, -50%);
+  background: rgba(15, 23, 42, 0.45); border: 2px solid rgba(56, 189, 248, 0.65);
+}
+.joy-knob {
+  position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; border-radius: 50%;
+  transform: translate(-50%, -50%); background: rgba(56, 189, 248, 0.85);
+}
+.touch-buttons { position: fixed; right: 16px; bottom: 20px; display: flex; gap: 10px; pointer-events: auto; }
+.touch-btn {
+  pointer-events: auto; border: 2px solid #7dd3fc; border-radius: 999px;
+  background: rgba(15, 23, 42, 0.8); color: #ffffff; font-weight: 800; font-size: 14px;
+  padding: 16px 20px; box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+}
+.touch-btn.pressed, .touch-btn.active { background: #0284c7; }
+.touch-interact { position: fixed; right: 20px; bottom: 92px; background: #059669; border-color: #6ee7b7; }
+
+/* Modal Clínico de Resonancia Magnética 3.0T (#mriModal) */
+.mri-modal-backdrop {
+  background: rgba(6, 4, 18, 0.80);
+  padding: 10px;
+  z-index: 35;
+}
+.mri-modal-card {
+  width: 95vw;
+  height: 92vh;
+  max-width: 1680px;
+  max-height: 92vh;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: #0a0819;
+  border: 2px solid #a855f7;
+  border-radius: 18px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.82), 0 0 32px rgba(168, 85, 247, 0.25);
+}
+.mri-modal-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  background: linear-gradient(135deg, #130e2b 0%, #1e1542 55%, #170f30 100%);
+  border-bottom: 1.5px solid rgba(168, 85, 247, 0.45);
+  flex-shrink: 0;
+}
+.mri-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.mri-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.mri-tab {
+  background: rgba(30, 27, 75, 0.85);
+  color: #cbd5e1;
+  border: 1.5px solid rgba(129, 140, 248, 0.35);
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.mri-tab:hover {
+  border-color: #c084fc;
+  color: #ffffff;
+}
+.mri-tab.active {
+  background: linear-gradient(135deg, #7c3aed, #db2777);
+  border-color: #f5d0fe;
+  color: #ffffff;
+  box-shadow: 0 0 16px rgba(192, 132, 252, 0.45);
+}
+.btn-mri-close {
+  background: rgba(30, 41, 59, 0.92);
+  color: #f8fafc;
+  border: 1.5px solid #64748b;
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-weight: 800;
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
+}
+.btn-mri-close:hover {
+  background: #334155;
+  border-color: #e2e8f0;
+}
+.mri-header-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.mri-coil-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.mri-coil-label {
+  font-size: 11px;
+  font-weight: 800;
+  color: #c4b5fd;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  margin-right: 2px;
+}
+.mri-coil-chip {
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+  border: 1.5px solid rgba(148, 163, 184, 0.32);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.mri-coil-chip:hover {
+  border-color: #a855f7;
+  color: #f5d0fe;
+}
+.mri-coil-chip.active {
+  background: rgba(168, 85, 247, 0.34);
+  border-color: #e879f9;
+  color: #ffffff;
+  box-shadow: 0 0 10px rgba(217, 70, 239, 0.38);
+}
+.mri-status-pill {
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: "Consolas", "Courier New", monospace;
+  color: #e9d5ff;
+  background: rgba(49, 46, 129, 0.55);
+  border: 1px solid rgba(192, 132, 252, 0.45);
+  border-radius: 999px;
+  padding: 4px 12px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mri-status-pill.scanning {
+  background: rgba(190, 24, 93, 0.55);
+  border-color: #f472b6;
+  color: #fdf2f8;
+  animation: rxPulse 0.7s infinite alternate;
+}
+.mri-iframe-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  background: #05040d;
+}
+.mri-iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+  background: #05040d;
+}
+.mri-switch-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: rgba(88, 28, 135, 0.24);
+  border: 1.5px solid rgba(192, 132, 252, 0.55);
+  border-radius: 10px;
+  padding: 7px 10px;
+  color: #f5d0fe;
+  font-size: 12.5px;
+}
+.mri-switch-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Panel lateral nativo de Posicionamiento RM 3.0T (#mriGantryPanel) */
+.mri-gantry-panel {
+  border-color: #a855f7;
+  background: rgba(15, 10, 32, 0.96);
+  width: 352px;
+  padding: 10px 12px;
+  gap: 7px;
+}
+.mri-gantry-panel .panel-kicker {
+  color: #e879f9;
+}
+.mri-case-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: rgba(88, 28, 135, 0.25);
+  border: 1px solid rgba(192, 132, 252, 0.45);
+  border-radius: 10px;
+  padding: 5px 8px;
+}
+.mri-case-nav {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #f5d0fe;
+}
+.mri-nav-btn {
+  background: rgba(30, 27, 75, 0.9);
+  color: #f5d0fe;
+  border: 1px solid rgba(168, 85, 247, 0.55);
+  border-radius: 7px;
+  padding: 2px 8px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.mri-nav-btn:hover { background: #6b21a8; }
+.mri-laser-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(244, 63, 94, 0.48);
+  border-radius: 10px;
+  padding: 6px 9px;
+  font-size: 11px;
+}
+.mri-laser-strip strong { color: #fda4af; }
+.mri-safety-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.mri-safety-pill.ok {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.55);
+}
+.mri-safety-pill.warn {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fecaca;
+  border: 1px solid rgba(248, 113, 113, 0.55);
+}
+.mri-coil-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.mri-gcoil-btn {
+  text-align: left;
+  font-size: 11px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mri-gcoil-btn:hover { border-color: #c084fc; color: #ffffff; }
+.mri-gcoil-btn.active {
+  background: linear-gradient(135deg, #6d28d9, #be185d);
+  border-color: #f5d0fe;
+  color: #ffffff;
+}
+.btn-mri-action {
+  background: linear-gradient(135deg, #7c3aed, #db2777);
+  border-color: #f5d0fe;
+  color: #ffffff;
+}
+.btn-mri-action:hover { filter: brightness(1.1); }
+.mri-results-card {
+  max-width: 760px;
+  border-color: #a855f7;
+}
+
+/* Planificador Triplanar RM 3.0T nativo (#mriConsoleModal) */
+.modal-mri-planner {
+  max-width: 1120px;
+  width: 96vw;
+  max-height: 94vh;
+  padding: 11px 14px;
+  background: rgba(11, 8, 26, 0.97);
+  border-color: #a855f7;
+}
+.mri-plan-top-meta {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.mri-geo-tiles {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.mri-geo-tile {
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 5px 7px;
+}
+.mri-geo-tile span { display: block; font-size: 9.5px; font-weight: 800; color: #94a3b8; letter-spacing: 0.4px; }
+.mri-geo-tile strong { display: block; font-size: 12.5px; font-family: "Consolas", monospace; color: #f0abfc; margin-top: 2px; }
+.mri-plan-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.mri-plan-tool-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.triplanar-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.triplanar-box {
+  background: #040812;
+  border: 1.5px solid #334155;
+  border-radius: 10px;
+  padding: 4px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+.triplanar-box canvas {
+  width: 100%;
+  max-width: 244px;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  border-radius: 6px;
+  display: block;
+}
+.mri-plan-controls {
+  display: grid;
+  grid-template-columns: 1fr 1.65fr;
+  gap: 10px;
+  align-items: start;
+}
+.mri-plan-card {
+  background: rgba(24, 18, 52, 0.72);
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.mri-plan-sliders {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 10px;
+}
+
+@media (max-width: 900px) {
+  .gantry-panel, .mri-gantry-panel { width: 312px; top: 96px; }
+}
+
+@media (max-width: 780px) {
+  .cases-grid, .console-grid, .console-grid-planner, .results-grid, .difficulty-grid, .series-grid, .confirm-bar, .mri-plan-top-meta, .mri-plan-controls, .mri-plan-sliders { grid-template-columns: 1fr; }
+  .triplanar-grid { grid-template-columns: 1fr 1fr; }
+  .mri-geo-tiles { grid-template-columns: repeat(3, 1fr); }
+  .dose-bar { grid-template-columns: 1fr 1fr; }
+  .alara-pill { grid-column: span 2; }
+  .dose-bar-compact .alara-pill { grid-column: span 2; }
+  .mri-modal-card { width: 98vw; height: 95vh; max-height: 95vh; }
+  .mri-tab { font-size: 11.5px; padding: 6px 10px; }
+}
+
+@media (max-width: 600px) {
+  .gantry-panel { top: auto; left: 8px; right: 8px; width: auto; max-height: 55vh; }
+}

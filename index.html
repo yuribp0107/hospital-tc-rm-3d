@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#0f172a">
+  <title>Hospital TC & RM 3.0T Bloques</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏥</text></svg>">
+  <link rel="stylesheet" href="./css/style.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three/three.module.js",
+      "three/addons/": "./vendor/three/addons/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="ui-root">
+    <div id="hud"></div>
+  </div>
+  <div id="loading">
+    <div class="loading-box">
+      <div class="loading-logo"><span class="b b1">T</span><span class="b b2">C</span><span class="b b3">3</span><span class="b b4">D</span></div>
+      <div class="loading-sub">HOSPITAL TC &amp; RM 3.0T BLOQUES</div>
+      <div class="loading-bar"><div class="loading-fill"></div></div>
+      <div class="loading-msg">Preparando salas de Tomografía y Resonancia Magnética 3.0T…</div>
+    </div>
+  </div>
+  <script>
+    window.__mbError = function (msg) {
+      var l = document.getElementById('loading');
+      if (!l) return;
+      l.classList.remove('hidden', 'fade-out');
+      l.classList.add('error');
+      var m = l.querySelector('.loading-msg');
+      if (m) m.textContent = msg;
+    };
+    if (location.protocol === 'file:') {
+      window.addEventListener('DOMContentLoaded', function () {
+        window.__mbError('Abre el simulador con iniciar-simulador.bat (los navegadores bloquean módulos con doble clic).');
+      });
+    }
+    window.addEventListener('error', function (e) {
+      var l = document.getElementById('loading');
+      if (!l || l.classList.contains('hidden')) return;
+      window.__mbError('Error al cargar: ' + (e.message || 'revisa la consola (F12)'));
+    });
+  </script>
+  <script type="module" src="./src/main.js" onerror="__mbError('No se pudo cargar el simulador (¿falta vendor/three?). Revisa la consola (F12).')"></script>
+</body>
+</html>
