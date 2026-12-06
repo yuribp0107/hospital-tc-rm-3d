@@ -3,12 +3,12 @@ import * as THREE from 'three';
 import { Physics } from '../core/Physics.js';
 import { Input } from '../core/Input.js';
 import { TouchControls } from '../core/TouchControls.js';
-import { CameraController } from '../core/CameraController.js';
+import { CameraController, CAMERA_PRESETS } from '../core/CameraController.js';
 import { Audio } from '../core/Audio.js';
 import { Save } from '../core/Save.js';
 import { AssetLoader } from '../core/AssetLoader.js';
 import { PlayerController } from '../character/PlayerController.js';
-import { HospitalRoom } from '../world/HospitalRoom.js';
+import { HospitalRoom, LIGHTING_PRESETS } from '../world/HospitalRoom.js';
 import { CT_CASES, DIFFICULTY_MODES, resetStateForCase, computeDoseMetrics } from './CTCases.js';
 import { evaluatePositioning } from './CTEvaluator.js';
 import { preloadDefaultScouts } from './ScoutRenderer.js';
@@ -26,9 +26,15 @@ import {
   evaluateMRIPlanning,
 } from './MRIPlannerRenderer.js';
 import { SimHUD } from '../ui/SimHUD.js';
+import { UIPluginManager } from '../ui/UIPluginManager.js';
+import { createMinimapPlugin } from '../ui/plugins/MinimapPlugin.js';
+import { createQuickControlsPlugin } from '../ui/plugins/QuickControlsPlugin.js';
+import { createClinicalCoachPlugin } from '../ui/plugins/ClinicalCoachPlugin.js';
+import { createProgressTrackerPlugin } from '../ui/plugins/ProgressTrackerPlugin.js';
 
 const VALID_KV = new Set([80, 100, 120, 140]);
 const VALID_PHASES = new Set(['none', 'arterial', 'portal']);
+const LIGHTING_PRESET_ORDER = ['clinical_day', 'night_shift', 'high_contrast'];
 const MRI_COIL_TABLE_Z = {
   head: -1.32,
   body: -2.06,
@@ -83,6 +89,12 @@ export class SimulatorGame {
     this._caseScanned = false;
     this._lastWarnBeepSec = null;
 
+    this._cameraPreset = 'standard';
+    this._lightingPreset = 'clinical_day';
+    this._hudCompact = false;
+    this._escConsumedByOverlay = false;
+    this._stationsSnapshot = null;
+
     this.mriCaseIndex = 0;
     this.mriPlanCaseIndex = 0;
     this._magnetTransparent = false;
@@ -136,7 +148,32 @@ export class SimulatorGame {
       onMRIPlanAcquire: () => this._acquireMRIPlanSequence(),
       onMRIPlanRetry: () => this._retryMRIPlan(),
       onMRIPlanNextCase: () => this._nextMRIPlanCase(),
+      onOpenPlugins: () => this._togglePluginsMenu(),
+      onOpenProgress: () => this._openProgressTracker(),
+      onStepClick: (step) => this._handleStepClick(step),
+      onInteractPrompt: () => this._handleInteractPrompt(),
     });
+
+    this.pluginManager = new UIPluginManager({
+      hostRoot: document.getElementById('ui-root'),
+      save: this.save,
+      audio: this.audio,
+      onNotify: (msg, ms) => this.hud.toast(msg, ms),
+    });
+    this.pluginManager.register(createMinimapPlugin());
+    this.pluginManager.register(createQuickControlsPlugin());
+    this.pluginManager.register(createClinicalCoachPlugin());
+    this.pluginManager.register(createProgressTrackerPlugin());
+
+    // Capturar Escape antes de que los overlays cierren en fase de burbujeo para evitar doble cierre de estación
+    this._onCaptureKeyDown = (e) => {
+      if ((e.code === 'Escape' || e.key === 'Escape') && !e.repeat) {
+        if (this.pluginManager?.isMenuOpen?.() || this._isProgressModalOpen()) {
+          this._escConsumedByOverlay = true;
+        }
+      }
+    };
+    window.addEventListener('keydown', this._onCaptureKeyDown, true);
 
     this._onWindowMessage = (e) => this._handleMRIMessage(e);
     window.addEventListener('message', this._onWindowMessage);
@@ -170,6 +207,20 @@ export class SimulatorGame {
     this.player.setCheckpoint(this.room.spawnPoint, this.room.spawnYaw);
     this.player.respawn(this.room.spawnPoint, this.room.spawnYaw);
 
+    // Restaurar preferencias guardadas de cámara, iluminación y HUD compacto
+    const prefs = this.save.getPluginPrefs?.() || {};
+    if (prefs.cameraPreset && CAMERA_PRESETS[prefs.cameraPreset]) {
+      const camPreset = this.cameraCtl.setPreset(prefs.cameraPreset);
+      this._cameraPreset = camPreset.id;
+    }
+    if (prefs.lightingPreset && LIGHTING_PRESETS[prefs.lightingPreset]) {
+      const lightPreset = this.room.setLightingPreset(prefs.lightingPreset);
+      this._lightingPreset = lightPreset.id;
+    }
+    if (typeof prefs.hudCompact === 'boolean') {
+      this._applyHudCompact(prefs.hudCompact, false);
+    }
+
     // Inicializar estado RM 3.0T en la sala 3D y HUD
     this.room.updateMRI?.(this.mriState);
     this.hud.syncMRIState?.(this.mriState);
@@ -200,12 +251,260 @@ export class SimulatorGame {
         this._teleportToWing('rm');
       }
     } catch (_) {}
+
+    // Montar plugins UI una vez construida la sala y cargado el estado clínico inicial
+    this.pluginManager.mountAll(this._createPluginApi());
+    this._emitPluginEvent('presetChanged');
+    this._emitPluginEvent('modeChanged');
+
     preloadDefaultScouts(() => {
       if (this.mode === 'console') {
         const dm = typeof computeDoseMetrics === 'function' ? computeDoseMetrics(this.simState, this.currentCase) : null;
         this.hud.syncConsoleAll(this.currentCase, this.simState, dm);
       }
     });
+  }
+
+  _getStationsSnapshot() {
+    if (this._stationsSnapshot && this._stationsSnapshot.length > 0) {
+      return this._stationsSnapshot;
+    }
+    const raw = this.room.getStations?.() || this.room.stations || [];
+    if (raw.length === 0) return [];
+    this._stationsSnapshot = raw.map((st) => ({
+      id: st.id,
+      label: st.label,
+      x: st.pos.x,
+      z: st.pos.z,
+      wing: st.pos.x >= 11.25 ? 'rm' : 'tc',
+    }));
+    return this._stationsSnapshot;
+  }
+
+  _getPluginSnapshot() {
+    return {
+      mode: this.mode,
+      activeWing: this.activeWing,
+      missionStep: this.missionStep,
+      difficulty: this.difficulty,
+      playerPos: {
+        x: this.player.position.x,
+        y: this.player.position.y,
+        z: this.player.position.z,
+      },
+      playerYaw: this.player.yaw,
+      cameraYaw: this.cameraCtl.yaw,
+      stations: this._getStationsSnapshot(),
+      currentCase: this.currentCase,
+      simState: this.simState,
+      currentMRICase: this.currentMRICase,
+      mriState: this.mriState,
+      currentMRIPlanCase: this.currentMRIPlanCase,
+      mriPlanState: this.mriPlanState,
+      cameraPreset: this._cameraPreset,
+      lightingPreset: this._lightingPreset,
+      hudCompact: this._hudCompact,
+      isTouch: !!this.input.isTouch,
+      xrayActive: !!this._xrayActive,
+    };
+  }
+
+  _emitPluginEvent(evt, payload = null) {
+    this.pluginManager?.emit(evt, payload ?? this._getPluginSnapshot());
+  }
+
+  _createPluginApi() {
+    return {
+      uiRoot: document.getElementById('ui-root'),
+      hudRoot: document.getElementById('hud'),
+      save: this.save,
+      audio: this.audio,
+      pluginManager: this.pluginManager,
+      getSnapshot: () => this._getPluginSnapshot(),
+      teleportWing: (wing) => this._teleportToWing(wing),
+      openStation: (stationId) => this._openStation(stationId),
+      openMRI: (tab) => this._openMRIFromHUD(tab),
+      selectCTCase: (caseId) => this._jumpToCTCase(caseId),
+      selectMRICase: (idxOrId) => this._jumpToMRICase(idxOrId),
+      selectMRIPlanCase: (idxOrId) => this._jumpToMRIPlanCase(idxOrId),
+      cycleCameraPreset: () => this._cycleCameraPreset(),
+      cycleLightingPreset: () => this._cycleLightingPreset(),
+      toggleHudCompact: () => this._toggleHudCompact(),
+      togglePlugin: (id) => this.pluginManager?.toggle(id),
+      togglePluginsMenu: () => this._togglePluginsMenu(),
+      openProgress: () => this._openProgressTracker(),
+      notify: (msg, ms) => this.hud.toast(msg, ms),
+    };
+  }
+
+  _blurQuickControlFocus() {
+    const ae = document.activeElement;
+    if (ae && typeof ae.blur === 'function' && ae.closest?.('.uip-quickdock, .uip-minimap, .plugins-popover')) {
+      ae.blur();
+    }
+  }
+
+  _cycleCameraPreset() {
+    const preset = this.cameraCtl.cyclePreset();
+    this._cameraPreset = preset.id;
+    this.save.setPluginPrefs?.({ cameraPreset: preset.id });
+    this.audio.play('click');
+    this.hud.toast(`📷 Cámara: ${preset.label}`);
+    this._blurQuickControlFocus();
+    this._emitPluginEvent('presetChanged');
+    return preset;
+  }
+
+  _cycleLightingPreset() {
+    const idx = LIGHTING_PRESET_ORDER.indexOf(this._lightingPreset);
+    const nextId = LIGHTING_PRESET_ORDER[(idx + 1) % LIGHTING_PRESET_ORDER.length];
+    const preset = this.room.setLightingPreset(nextId);
+    this._lightingPreset = preset.id;
+    this.save.setPluginPrefs?.({ lightingPreset: preset.id });
+    this.audio.play('click');
+    this.hud.toast(`💡 Iluminación: ${preset.label}`);
+    this._blurQuickControlFocus();
+    this._emitPluginEvent('presetChanged');
+    return preset;
+  }
+
+  _applyHudCompact(compact, persist = true) {
+    this._hudCompact = !!compact;
+    document.body?.classList.toggle('hud-compact', this._hudCompact);
+    if (persist) {
+      this.save.setPluginPrefs?.({ hudCompact: this._hudCompact });
+    }
+  }
+
+  _toggleHudCompact() {
+    this._applyHudCompact(!this._hudCompact, true);
+    this.audio.play('click');
+    this.hud.toast(this._hudCompact ? '👁️ HUD compacto activado (H)' : '👁️ HUD completo activado (H)');
+    this._blurQuickControlFocus();
+    this._emitPluginEvent('presetChanged');
+    return this._hudCompact;
+  }
+
+  _togglePluginsMenu() {
+    if (this.mode === 'scanning') return;
+    const opened = this.pluginManager?.toggleMenu();
+    if (!opened) this._blurQuickControlFocus();
+  }
+
+  _openProgressTracker() {
+    if (this.mode === 'scanning') return;
+    this.pluginManager?.closeMenu?.();
+    if (this.pluginManager && !this.pluginManager.isEnabled('progress-tracker')) {
+      this.pluginManager.setEnabled('progress-tracker', true);
+    }
+    this._emitPluginEvent('openProgress');
+  }
+
+  _isProgressModalOpen() {
+    const el = document.getElementById('uipProgressModal');
+    return Boolean(el && !el.classList.contains('hidden'));
+  }
+
+  _closeProgressModal() {
+    const el = document.getElementById('uipProgressModal');
+    if (!el || el.classList.contains('hidden')) return;
+    const closeBtn = el.querySelector('#uipProgCloseX');
+    if (closeBtn) closeBtn.click();
+    else el.classList.add('hidden');
+  }
+
+  _handleStepClick(step) {
+    if (this.mode === 'scanning') return;
+    if (step === 1) {
+      this._openStation('order');
+      return;
+    }
+    const targetId = step === 2 ? 'gantry' : step === 3 ? 'console' : null;
+    if (!targetId) return;
+    const stations = this.room.getStations?.() || this.room.stations || [];
+    const st = stations.find((s) => s.id === targetId);
+    if (!st) return;
+    const dist = Math.hypot(this.player.position.x - st.pos.x, this.player.position.z - st.pos.z);
+    if (dist <= st.radius + 1.5) {
+      this._openStation(targetId);
+      return;
+    }
+    if (this.mode !== 'walk') this._returnToWalk();
+    if (this.activeWing !== 'tc') this._teleportToWing('tc');
+    const updatedDist = Math.hypot(this.player.position.x - st.pos.x, this.player.position.z - st.pos.z);
+    this.hud.toast(
+      step === 2
+        ? `🎯 Sigue la línea amarilla hacia el Escáner TC (${updatedDist.toFixed(1)} m) y pulsa E`
+        : `⚡ Cruza la puerta plomada hacia la Consola TC (${updatedDist.toFixed(1)} m) y pulsa E`,
+      2400
+    );
+  }
+
+  _handleInteractPrompt() {
+    if (this.mode !== 'walk') return;
+    const st = this.room.getNearestStation(this.player.position);
+    if (st) {
+      this._openStation(st.id);
+    }
+  }
+
+  _jumpToCTCase(caseId) {
+    if (this.mode === 'scanning') return;
+    const idx = CT_CASES.findIndex((c) => c.id === caseId || String(c.index) === String(caseId));
+    if (idx < 0) return;
+    if (this.activeWing !== 'tc') {
+      const pt = this.room.getWingTeleportPoint?.('tc');
+      if (pt?.pos) this.player.respawn(pt.pos, pt.yaw ?? 0);
+      this.activeWing = 'tc';
+      this._syncWingHUD();
+    }
+    this._loadCase(idx, false);
+    this._openStation('order');
+  }
+
+  _jumpToMRICase(idxOrId) {
+    if (this.mode === 'scanning') return;
+    const idx = typeof idxOrId === 'number'
+      ? ((Math.floor(idxOrId) % MRI_CASES.length) + MRI_CASES.length) % MRI_CASES.length
+      : MRI_CASES.findIndex((c) => c.id === idxOrId);
+    if (idx < 0) return;
+    this.mriCaseIndex = idx;
+    const c = this.currentMRICase;
+    const prevReady = this.mriState.planificadorReady;
+    this.mriState = {
+      ...createInitialMRIState(),
+      ...resetMRIStateForCase(c),
+      planificadorReady: prevReady,
+    };
+    if (this.player.position.x < 11.25) {
+      const pt = this.room.getWingTeleportPoint?.('rm');
+      if (pt?.pos) this.player.respawn(pt.pos, pt.yaw ?? 0);
+    }
+    this._openMRIGantry();
+    this._emitPluginEvent('mriStateChanged');
+    this.hud.toast(`🧲 Caso RM ${c.index}/${MRI_CASES.length}: ${c.title}`);
+  }
+
+  _jumpToMRIPlanCase(idxOrId) {
+    if (this.mode === 'scanning') return;
+    const idx = typeof idxOrId === 'number'
+      ? ((Math.floor(idxOrId) % MRI_PLAN_CASES.length) + MRI_PLAN_CASES.length) % MRI_PLAN_CASES.length
+      : MRI_PLAN_CASES.findIndex((c) => c.id === idxOrId);
+    if (idx < 0) return;
+    this.mriPlanCaseIndex = idx;
+    const c = this.currentMRIPlanCase;
+    this.mriPlanState = createInitialMRIPlanState(c);
+    this.mriState.region = c.title.split('(')[0].trim();
+    this.mriState.sequence = c.sequenceType;
+    this.mriState.planificadorReady = true;
+    if (this.player.position.x < 11.25) {
+      const pt = this.room.getWingTeleportPoint?.('rm');
+      if (pt?.pos) this.player.respawn(pt.pos, pt.yaw ?? 0);
+    }
+    this.room.updateMRI?.(this.mriState);
+    this._openMRIPlanner();
+    this._emitPluginEvent('mriStateChanged');
+    this.hud.toast(`🧠 Caso Planificador RM ${c.index}/${MRI_PLAN_CASES.length}: ${c.title}`);
   }
 
   _loadCase(idx, notify = true) {
@@ -227,6 +526,7 @@ export class SimulatorGame {
     this._sync3DFromState();
     this._refreshTopHUD();
     this.hud.updateTimer(this.timeRemaining, this._isTimedMode());
+    this._emitPluginEvent('ctStateChanged');
 
     if (notify) this.hud.toast(`Nuevo caso: ${this.currentCase.title}`);
   }
@@ -315,6 +615,7 @@ export class SimulatorGame {
     if (this.mode === 'order') {
       this.hud.showOrderModal(this.currentCase, this.save, this.difficulty);
     }
+    this._emitPluginEvent('difficultyChanged');
 
     const label = DIFFICULTY_MODES?.[modeKey]?.label || modeKey;
     this.hud.toast(`Modo cambiado: ${label}`);
@@ -345,12 +646,15 @@ export class SimulatorGame {
       this.mode = 'order';
       this.cameraCtl.paused = true;
       this.hud.showOrderModal(this.currentCase, this.save, this.difficulty);
+      this._emitPluginEvent('modeChanged');
     } else if (stationId === 'gantry') {
       this.mode = 'gantry';
       this.hasPositioned = true;
       this.cameraCtl.paused = true;
       this._setGantryCameraPreset('free');
       this.hud.showGantryPanel(this.currentCase, this.simState);
+      this._emitPluginEvent('modeChanged');
+      this._emitPluginEvent('ctStateChanged');
     } else if (stationId === 'console') {
       this._setGantryTransparent(false);
       this.mode = 'console';
@@ -360,6 +664,7 @@ export class SimulatorGame {
       this.camera.lookAt(this.room.scanner.getFocusPoint());
       const dm = typeof computeDoseMetrics === 'function' ? computeDoseMetrics(this.simState, this.currentCase) : null;
       this.hud.showConsoleModal(this.currentCase, this.simState, this.hasPositioned, dm);
+      this._emitPluginEvent('modeChanged');
     }
   }
 
@@ -373,6 +678,7 @@ export class SimulatorGame {
     this.cameraCtl.paused = false;
     this.player.enabled = true;
     this.input.reset();
+    this._emitPluginEvent('modeChanged');
   }
 
   get currentMRICase() {
@@ -416,6 +722,8 @@ export class SimulatorGame {
     this._setMRICameraPreset('free');
     this.room.updateMRI?.(this.mriState);
     this.hud.showMRIGantryPanel(this.currentMRICase, this.mriState);
+    this._emitPluginEvent('modeChanged');
+    this._emitPluginEvent('mriStateChanged');
   }
 
   _selectMRICase(idxOrDelta) {
@@ -436,6 +744,7 @@ export class SimulatorGame {
     if (this.mode === 'mri-gantry') {
       this.hud.showMRIGantryPanel(c, this.mriState);
     }
+    this._emitPluginEvent('mriStateChanged');
     this.hud.toast(`🧲 Caso RM ${c.index}/${MRI_CASES.length}: ${c.title}`);
   }
 
@@ -481,6 +790,7 @@ export class SimulatorGame {
     this.hud.syncMRIState?.(s);
     this.hud.syncMRIGantryControls?.(this.currentMRICase, s);
     this._refreshTopHUD();
+    this._emitPluginEvent('mriStateChanged');
   }
 
   _transferMRIToIsocenter() {
@@ -488,10 +798,12 @@ export class SimulatorGame {
     this.mriState.scanning = true;
     this.room.updateMRI?.(this.mriState);
     this.hud.syncMRIGantryControls?.(this.currentMRICase, this.mriState);
+    this._emitPluginEvent('mriStateChanged');
     this.hud.toast('🧲 Camilla transferida al isocentro B0 (3.0T)');
     setTimeout(() => {
       this.mriState.scanning = false;
       this.room.updateMRI?.(this.mriState);
+      this._emitPluginEvent('mriStateChanged');
     }, 900);
   }
 
@@ -500,6 +812,7 @@ export class SimulatorGame {
     this.mriState.inIsocenter = true;
     this.mriState.scanning = true;
     this.room.updateMRI?.(this.mriState);
+    this._emitPluginEvent('mriStateChanged');
     this.audio.play('beep');
     this.hud.toast('🧲 Transfiriendo a isocentro y evaluando posicionamiento RM...', 1200);
 
@@ -509,11 +822,15 @@ export class SimulatorGame {
       const evalRes = evaluateMRIPositioning(this.currentMRICase, this.mriState);
       this.mriState.lastScore = evalRes.score;
       this.mriState.completedCount = (this.mriState.completedCount || 0) + 1;
+      this.save.submitMRIResult?.('posicoil', this.currentMRICase.id, evalRes.score, evalRes.stars);
       this.save.addCoins(evalRes.coinsEarned);
       this.save.addXp(evalRes.xpEarned);
       this._refreshTopHUD();
+      this._emitPluginEvent('progressUpdated');
       this.audio.play(evalRes.stars >= 2 ? 'star' : 'beep');
       this.mode = 'mri-results';
+      this._emitPluginEvent('mriStateChanged');
+      this._emitPluginEvent('modeChanged');
       this.hud.showMRIResultsModal(this.currentMRICase, evalRes);
     }, 950);
   }
@@ -550,6 +867,8 @@ export class SimulatorGame {
     this._aimCameraForMRI('planificador');
     this.mriPlanState.planificadorReady = true;
     this.hud.showMRIPlannerModal(this.currentMRIPlanCase, this.mriPlanState);
+    this._emitPluginEvent('modeChanged');
+    this._emitPluginEvent('mriStateChanged');
   }
 
   _selectMRIPlanCase(deltaOrIdx) {
@@ -566,6 +885,7 @@ export class SimulatorGame {
     this.room.updateMRI?.(this.mriState);
     this._refreshTopHUD();
     this.hud.syncMRIPlanner(c, this.mriPlanState);
+    this._emitPluginEvent('mriStateChanged');
     this.hud.toast(`🧠 Caso Planificador RM ${c.index}/${MRI_PLAN_CASES.length}: ${c.title}`);
   }
 
@@ -592,11 +912,13 @@ export class SimulatorGame {
     if (typeof patch.sliceGapMm === 'number') s.sliceGapMm = Math.max(0.0, Math.min(3.0, Math.round(patch.sliceGapMm * 10) / 10));
 
     this.hud.syncMRIPlanner(this.currentMRIPlanCase, s);
+    this._emitPluginEvent('mriStateChanged');
   }
 
   _resetMRIPlan() {
     this.mriPlanState = createInitialMRIPlanState(this.currentMRIPlanCase);
     this.hud.syncMRIPlanner(this.currentMRIPlanCase, this.mriPlanState);
+    this._emitPluginEvent('mriStateChanged');
     this.hud.toast('Bloque triplanar reiniciado');
   }
 
@@ -607,6 +929,7 @@ export class SimulatorGame {
     this.mriState.sequence = this.mriPlanState.sequenceType;
     this.mriState.statusText = `Adquiriendo ${this.mriPlanState.sequenceType}...`;
     this.room.updateMRI?.(this.mriState);
+    this._emitPluginEvent('mriStateChanged');
     this.audio.play('beep');
     this.hud.toast('⚡ Adquiriendo secuencia RM 3.0T...', 1100);
 
@@ -618,11 +941,15 @@ export class SimulatorGame {
       this.mriState.planificadorReady = true;
       this.mriState.statusText = `${this.currentMRIPlanCase.title.split('(')[0].trim()} · ${evalRes.score}/1000`;
       this.room.updateMRI?.(this.mriState);
+      this.save.submitMRIResult?.('planificador', this.currentMRIPlanCase.id, evalRes.score, evalRes.stars);
       this.save.addCoins(evalRes.coinsEarned);
       this.save.addXp(evalRes.xpEarned);
       this._refreshTopHUD();
+      this._emitPluginEvent('progressUpdated');
       this.audio.play(evalRes.stars >= 2 ? 'star' : 'beep');
       this.mode = 'mri-plan-results';
+      this._emitPluginEvent('mriStateChanged');
+      this._emitPluginEvent('modeChanged');
       this.hud.showMRIPlanResultsModal(this.currentMRIPlanCase, this.mriPlanState, evalRes);
     }, 950);
   }
@@ -663,6 +990,7 @@ export class SimulatorGame {
     this.mode = 'mri';
     this._aimCameraForMRI(tab);
     this.hud.showMRIModal(tab, this.mriState);
+    this._emitPluginEvent('modeChanged');
   }
 
   _handleSelectMRITab(tab) {
@@ -702,6 +1030,7 @@ export class SimulatorGame {
     this.room.updateMRI?.(this.mriState);
     this.hud.syncMRIState?.(this.mriState);
     if (this.activeWing === 'rm') this._refreshTopHUD();
+    this._emitPluginEvent('mriStateChanged');
     this.hud.toast(`🧲 Bobina RF 3D: ${coil.label}`);
   }
 
@@ -719,10 +1048,12 @@ export class SimulatorGame {
       this.room.updateMRI?.(this.mriState);
       this.hud.syncMRIState?.(this.mriState);
       if (this.activeWing === 'rm') this._refreshTopHUD();
+      this._emitPluginEvent('mriStateChanged');
     }
     if (res.awardXp > 0) {
       this.save.addXp(res.awardXp);
       this._refreshTopHUD();
+      this._emitPluginEvent('progressUpdated');
       this.audio.play('star');
     } else if (res.changed && (this.mriState.activeCoil !== prevCoil || this.mriState.scanning !== prevScanning)) {
       this.audio.play(this.mriState.scanning ? 'beep' : 'click');
@@ -744,6 +1075,7 @@ export class SimulatorGame {
     }
     this.activeWing = targetWing;
     this._syncWingHUD();
+    this._emitPluginEvent('modeChanged');
     this.audio.play('portal');
     this.hud.toast(
       targetWing === 'rm'
@@ -918,6 +1250,7 @@ export class SimulatorGame {
       }
       this.hud.syncConsoleAll(this.currentCase, s, dm);
     }
+    this._emitPluginEvent('ctStateChanged');
   }
 
   _setGantryTransparent(enabled) {
@@ -945,12 +1278,14 @@ export class SimulatorGame {
     const dm = typeof computeDoseMetrics === 'function' ? computeDoseMetrics(this.simState, this.currentCase) : null;
     this.hud.syncConsoleAll(this.currentCase, this.simState, dm);
     this._sync3DFromState();
+    this._emitPluginEvent('ctStateChanged');
     this.hud.toast('Topograma Scout AP/Lateral adquirido');
   }
 
   _fireCTScan(timedOut = false) {
     if (this.mode === 'scanning') return;
     this._setGantryTransparent(false);
+    this.pluginManager?.closeMenu?.();
     this.mode = 'scanning';
     this._xrayActive = true;
     this._caseScanned = true;
@@ -959,6 +1294,8 @@ export class SimulatorGame {
     this.input.reset();
     this.hud.showPrompt(null);
     this.hud.hideAllPanels();
+    this._emitPluginEvent('modeChanged');
+    this._emitPluginEvent('ctStateChanged');
 
     const bannerText = timedOut
       ? '⏰ TIEMPO AGOTADO — ADQUISICIÓN DE EMERGENCIA EN CURSO...'
@@ -1003,6 +1340,9 @@ export class SimulatorGame {
       }
 
       this._refreshTopHUD();
+      this._emitPluginEvent('progressUpdated');
+      this._emitPluginEvent('ctStateChanged');
+      this._emitPluginEvent('modeChanged');
       this.audio.play(timedOut ? 'lose' : evalRes.stars >= 2 ? 'star' : 'beep');
       this.hud.showResultsModal(this.currentCase, evalRes, isNewRec, {
         timedOut,
@@ -1032,12 +1372,28 @@ export class SimulatorGame {
     this._time += dt;
     this.input.beginFrame();
 
-    // Esc cierra cualquier panel abierto (incluida la ayuda)
+    // Esc cierra overlays (plugins, bitácora, ayuda) antes de cerrar la estación activa
     if (this.input.state.exitPressed) {
-      if (!this.hud.helpModal.classList.contains('hidden')) {
+      if (this._escConsumedByOverlay) {
+        this._escConsumedByOverlay = false;
+      } else if (this.pluginManager?.isMenuOpen?.()) {
+        this.pluginManager.closeMenu();
+      } else if (this._isProgressModalOpen()) {
+        this._closeProgressModal();
+      } else if (!this.hud.helpModal.classList.contains('hidden')) {
         this.hud.helpModal.classList.add('hidden');
       } else if (this.mode !== 'walk' && this.mode !== 'scanning') {
         this._returnToWalk();
+      }
+    }
+
+    // Atajos globales seguros (disponibles siempre salvo durante emisión RX)
+    if (this.mode !== 'scanning') {
+      if (this.input.state.hudCompactPressed) {
+        this._toggleHudCompact();
+      }
+      if (this.input.state.pluginsPressed) {
+        this._togglePluginsMenu();
       }
     }
 
@@ -1066,6 +1422,18 @@ export class SimulatorGame {
     }
 
     if (this.mode === 'walk') {
+      if (this.input.state.minimapPressed) {
+        const enabled = this.pluginManager?.toggle('minimap');
+        this.audio.play('click');
+        this.hud.toast(enabled ? '🗺️ Minimapa activado (M)' : '🗺️ Minimapa oculto (M)');
+      }
+      if (this.input.state.cameraModePressed) {
+        this._cycleCameraPreset();
+      }
+      if (this.input.state.lightingPressed) {
+        this._cycleLightingPreset();
+      }
+
       this.player.update(dt, this.input.state, this.cameraCtl.yaw);
       this.cameraCtl.update(dt, this.player.position);
 
@@ -1073,6 +1441,7 @@ export class SimulatorGame {
       if (curWing !== this.activeWing) {
         this.activeWing = curWing;
         this._syncWingHUD();
+        this._emitPluginEvent('modeChanged');
       }
 
       const st = this.room.getNearestStation(this.player.position);
@@ -1117,6 +1486,8 @@ export class SimulatorGame {
       this.camera.lookAt(focus);
     }
 
+    this.pluginManager?.update(dt, this._getPluginSnapshot());
+    this._escConsumedByOverlay = false;
     this.input.endFrame();
   }
 

@@ -5,11 +5,19 @@ const _target = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _desired = new THREE.Vector3();
 
+export const CAMERA_PRESETS = {
+  standard: { id: 'standard', label: 'Estándar', distance: 6.5, height: 1.6, pitch: 0.42 },
+  wide: { id: 'wide', label: 'Panorámica', distance: 9.0, height: 2.15, pitch: 0.56 },
+  shoulder: { id: 'shoulder', label: 'Hombro', distance: 3.4, height: 1.68, pitch: 0.24 },
+};
+const CAMERA_PRESET_ORDER = ['standard', 'wide', 'shoulder'];
+
 export class CameraController {
   constructor(camera, input, physics) {
     this.camera = camera;
     this.input = input;
     this.physics = physics;
+    this.preset = 'standard';
     this.yaw = 0;          // ver convención en CONTRACT.md
     this.pitch = 0.42;     // radianes; positivo = cámara por encima
     this.distance = 6.5;
@@ -25,9 +33,25 @@ export class CameraController {
     this.paused = false;
   }
 
+  setPreset(id) {
+    const p = CAMERA_PRESETS[id] || CAMERA_PRESETS.standard;
+    this.preset = p.id;
+    this.targetDistance = Math.max(this.minDist, Math.min(this.maxDist, p.distance));
+    this.height = p.height;
+    this.pitch = Math.max(this.minPitch, Math.min(this.maxPitch, p.pitch));
+    return p;
+  }
+
+  cyclePreset() {
+    const idx = CAMERA_PRESET_ORDER.indexOf(this.preset);
+    const nextId = CAMERA_PRESET_ORDER[(idx + 1) % CAMERA_PRESET_ORDER.length];
+    return this.setPreset(nextId);
+  }
+
   snapBehind(yaw = 0) {
     this.yaw = yaw;
-    this.pitch = 0.42;
+    const p = CAMERA_PRESETS[this.preset] || CAMERA_PRESETS.standard;
+    this.pitch = Math.max(this.minPitch, Math.min(this.maxPitch, p.pitch));
     this._first = true;
   }
 

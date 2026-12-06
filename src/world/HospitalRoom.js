@@ -46,6 +46,48 @@ function formatPhase(phase) {
   return 'Sin contraste';
 }
 
+export const LIGHTING_PRESETS = {
+  clinical_day: {
+    id: 'clinical_day',
+    label: 'Clínico Día',
+    bg: 0x0f172a,
+    fog: 0x0f172a,
+    hemiSky: 0xf0f9ff,
+    hemiGround: 0x334155,
+    hemiIntensity: 1.35,
+    sunColor: 0xffffff,
+    sunIntensity: 1.65,
+    ceilingEmissive: 1.2,
+    fillScale: 1.0,
+  },
+  night_shift: {
+    id: 'night_shift',
+    label: 'Guardia Nocturna',
+    bg: 0x050a18,
+    fog: 0x050a18,
+    hemiSky: 0x93c5fd,
+    hemiGround: 0x0f172a,
+    hemiIntensity: 0.65,
+    sunColor: 0xcbd5e1,
+    sunIntensity: 0.72,
+    ceilingEmissive: 0.65,
+    fillScale: 0.45,
+  },
+  high_contrast: {
+    id: 'high_contrast',
+    label: 'Alto Contraste',
+    bg: 0x1e293b,
+    fog: 0x1e293b,
+    hemiSky: 0xffffff,
+    hemiGround: 0x475569,
+    hemiIntensity: 1.75,
+    sunColor: 0xffffff,
+    sunIntensity: 2.05,
+    ceilingEmissive: 1.6,
+    fillScale: 1.25,
+  },
+};
+
 export class HospitalRoom {
   constructor(ctx) {
     this.ctx = ctx;
@@ -119,6 +161,10 @@ export class HospitalRoom {
     this._queueMonitor = null;
     this._queueCaseId = null;
     this._elapsed = 0;
+
+    // Controles de iluminación clínica ambiental (sin afectar balizas RX/RM)
+    this._lights = { hemi: null, sun: null, ceilingDiffMat: null, fills: [] };
+    this._lightingPreset = 'clinical_day';
   }
 
   _add(obj) {
@@ -267,6 +313,7 @@ export class HospitalRoom {
       emissiveIntensity: 1.2,
       roughness: 0.2,
     });
+    this._lights.ceilingDiffMat = diffMat;
 
     const bars = [
       // Sala TC
@@ -309,6 +356,12 @@ export class HospitalRoom {
     const mriZoneFill = new THREE.PointLight(0xede9fe, 0.72, 18, 1.5);
     mriZoneFill.position.set(22.0, 3.85, -1.2);
     group.add(ctFill, consoleFill, mriConFill, mriZoneFill);
+    this._lights.fills = [
+      { light: ctFill, baseIntensity: 0.65 },
+      { light: consoleFill, baseIntensity: 0.55 },
+      { light: mriConFill, baseIntensity: 0.60 },
+      { light: mriZoneFill, baseIntensity: 0.72 },
+    ];
 
     this._add(group);
   }
@@ -2784,6 +2837,8 @@ export class HospitalRoom {
     this._add(hemi);
     this._add(sun);
     this._add(sun.target);
+    this._lights.hemi = hemi;
+    this._lights.sun = sun;
 
     // Suelo principal pulido expandido (X: -8..+26.5 -> ancho 34.5, centro 9.25; Z: -7..+9 -> prof 16, centro 1)
     const floorMat = new THREE.MeshStandardMaterial({
@@ -2995,6 +3050,48 @@ export class HospitalRoom {
     this.updateConsoleScreens({ xrayActive: this.xrayActive });
   }
 
+  getStations() {
+    return this.stations;
+  }
+
+  setLightingPreset(presetId) {
+    const preset = LIGHTING_PRESETS[presetId] || LIGHTING_PRESETS.clinical_day;
+    this._lightingPreset = preset.id;
+
+    const scene = this.ctx?.scene;
+    if (scene) {
+      if (scene.background && typeof scene.background.setHex === 'function') {
+        scene.background.setHex(preset.bg);
+      } else {
+        scene.background = new THREE.Color(preset.bg);
+      }
+      if (scene.fog?.color && typeof scene.fog.color.setHex === 'function') {
+        scene.fog.color.setHex(preset.fog);
+      }
+    }
+
+    const { hemi, sun, ceilingDiffMat, fills } = this._lights || {};
+    if (hemi) {
+      hemi.color.setHex(preset.hemiSky);
+      hemi.groundColor.setHex(preset.hemiGround);
+      hemi.intensity = preset.hemiIntensity;
+    }
+    if (sun) {
+      sun.color.setHex(preset.sunColor);
+      sun.intensity = preset.sunIntensity;
+    }
+    if (ceilingDiffMat) {
+      ceilingDiffMat.emissiveIntensity = preset.ceilingEmissive;
+    }
+    if (Array.isArray(fills)) {
+      for (const f of fills) {
+        if (f?.light) f.light.intensity = f.baseIntensity * preset.fillScale;
+      }
+    }
+
+    return { id: preset.id, label: preset.label };
+  }
+
   getNearestStation(playerPos) {
     if (!playerPos) return null;
     let best = null;
@@ -3145,5 +3242,8 @@ export class HospitalRoom {
     this._lastMRIState = null;
     this._queueMonitor = null;
     this._queueCaseId = null;
+    this._lights = { hemi: null, sun: null, ceilingDiffMat: null, fills: [] };
   }
 }
+
+HospitalRoom.LIGHTING_PRESETS = LIGHTING_PRESETS;

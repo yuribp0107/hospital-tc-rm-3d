@@ -102,6 +102,10 @@ export class SimHUD {
     onMRIPlanAcquire,
     onMRIPlanRetry,
     onMRIPlanNextCase,
+    onOpenPlugins,
+    onOpenProgress,
+    onStepClick,
+    onInteractPrompt,
   }) {
     this.root = root || document.getElementById('hud');
     this.input = input;
@@ -139,6 +143,10 @@ export class SimHUD {
       onMRIPlanAcquire,
       onMRIPlanRetry,
       onMRIPlanNextCase,
+      onOpenPlugins,
+      onOpenProgress,
+      onStepClick,
+      onInteractPrompt,
     };
 
     this._lastTimerSec = null;
@@ -171,9 +179,9 @@ export class SimHUD {
         <span class="streak-badge hidden" id="hudStreakBadge">🔥 Racha: 0</span>
       </div>
       <div class="mission-steps" id="hudMissionSteps">
-        <span class="step active" data-step="1">1. Orden</span>
-        <span class="step" data-step="2">2. Escáner TC</span>
-        <span class="step" data-step="3">3. Consola</span>
+        <span class="step clickable active" data-step="1" role="button" tabindex="0" title="Abrir Orden Médica y selector de casos">1. Orden</span>
+        <span class="step clickable" data-step="2" role="button" tabindex="0" title="Guía hacia el Escáner TC (abre si estás cerca)">2. Escáner TC</span>
+        <span class="step clickable" data-step="3" role="button" tabindex="0" title="Guía hacia la Consola TC (abre si estás cerca)">3. Consola</span>
       </div>
       <div class="mission-steps mri-mission-steps hidden" id="hudMriSteps">
         <button type="button" class="step step-mri-btn" id="btnHudOpenPosicoil" data-open-mri="posicoil" title="Abrir PosiCoil 3D (o pulsa E junto al imán)">🧲 1. PosiCoil 3D</button>
@@ -186,10 +194,11 @@ export class SimHUD {
         <button type="button" class="hud-btn wing-btn wing-rm" id="btnWingRM" data-wing="rm" title="Teletransportarse al Ala RM 3.0T (Zonas III y IV)">🧲 Ala RM 3.0T</button>
       </div>
       <div class="hud-pill timer-pill hidden" id="hudTimerPill" title="Tiempo restante de guardia">⏱ <span id="hudTimerVal">02:00</span></div>
-      <div class="hud-pill rank-pill"><span id="hudRank">Estudiante</span> · <span id="hudXp">0</span> XP</div>
+      <div class="hud-pill rank-pill" id="hudRankPill" title="Ver Bitácora Clínica (25 casos)" role="button" tabindex="0"><span id="hudRank">Estudiante</span> · <span id="hudXp">0</span> XP</div>
       <div class="hud-pill coin-pill">🪙 <span id="hudCoins">0</span></div>
       <button type="button" class="hud-btn" id="btnToggleCoat" title="Ponerse o quitarse la bata de tecnólogo">🥼 Bata</button>
       <button type="button" class="hud-btn" id="btnOpenCases" title="Casos clínicos y modo de guardia">📋 Casos</button>
+      <button type="button" class="hud-btn" id="btnOpenPlugins" title="Gestor de Plugins UI (P)" aria-haspopup="true">🧩 Plugins</button>
       <button type="button" class="hud-btn" id="btnOpenHelp" title="Controles">❓</button>
       <button type="button" class="hud-btn" id="btnToggleMute" title="Sonido">🔊</button>
     `);
@@ -198,6 +207,9 @@ export class SimHUD {
 
     // 2. Prompt contextual abajo
     this.promptEl = this._el('div', 'hud-prompt hidden');
+    this.promptEl.setAttribute('role', 'button');
+    this.promptEl.setAttribute('tabindex', '0');
+    this.promptEl.title = 'Haz clic o presiona E para interactuar';
     this.root.appendChild(this.promptEl);
 
     // 3. Banner de exposición RX
@@ -338,6 +350,7 @@ export class SimHUD {
         <button type="button" class="btn-primary" id="btnConfirmGantry">✓ Listo, ir a Consola</button>
       </div>
     `);
+    this.gantryPanel.id = 'gantryPanel';
     this.root.appendChild(this.gantryPanel);
 
     // 7. Modal Consola de Planificación y Adquisición TC (estilo consola Toshiba Aquilion)
@@ -546,7 +559,8 @@ export class SimHUD {
           </div>
           <div class="info-box">
             <strong>Controles PC:</strong>
-            <p><code>WASD</code> / Flechas: caminar · <code>Shift</code>: correr · <code>Espacio</code>: saltar · <code>E</code>: usar estación · Arrastrar ratón: girar cámara · Rueda: zoom · <code>Esc</code>: cerrar panel.</p>
+            <p><code>WASD</code> / Flechas: caminar · <code>Shift</code>: correr · <code>Espacio</code>: saltar · <code>E</code>: usar estación · Arrastrar ratón: girar cámara · Rueda: zoom · <code>Esc</code>: cerrar panel.<br>
+               <code>M</code>: minimapa · <code>C</code>: cámara · <code>T</code>: iluminación · <code>H</code>: HUD compacto · <code>P</code>: plugins UI.</p>
           </div>
           <div class="info-box">
             <strong>Celular / Tablet:</strong>
@@ -866,6 +880,47 @@ export class SimHUD {
     this.root.querySelector('#btnOpenCases').addEventListener('click', () => {
       this.audio.play('click');
       this.cb.onSelectCase?.('open');
+    });
+    this.root.querySelector('#btnOpenPlugins').addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.audio.play('click');
+      this.cb.onOpenPlugins?.();
+    });
+    const rankPill = this.root.querySelector('#hudRankPill');
+    if (rankPill) {
+      const openProgress = () => {
+        this.audio.play('click');
+        this.cb.onOpenProgress?.();
+      };
+      rankPill.addEventListener('click', openProgress);
+      rankPill.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openProgress();
+        }
+      });
+    }
+    this.root.querySelectorAll('#hudMissionSteps .step').forEach((el) => {
+      const triggerStep = () => {
+        this.audio.play('click');
+        this.cb.onStepClick?.(Number(el.dataset.step));
+      };
+      el.addEventListener('click', triggerStep);
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          triggerStep();
+        }
+      });
+    });
+    this.promptEl.addEventListener('click', () => {
+      this.cb.onInteractPrompt?.();
+    });
+    this.promptEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        this.cb.onInteractPrompt?.();
+      }
     });
     this.root.querySelector('#btnOpenHelp').addEventListener('click', () => {
       this.audio.play('click');

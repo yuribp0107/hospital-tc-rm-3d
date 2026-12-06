@@ -1,0 +1,21 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "hospital-ui-gameplay",
+  "displayName": "Hospital TC & RM 3.0T — UI & Gameplay Plugins",
+  "version": "1.0.0",
+  "description": "Workspace rules and layered verification skills for modular vanilla-ESM UI gameplay plugins in the Hospital TC & RM 3.0T 3D simulator.",
+  "suggestedPrompts": [
+    "Run the verify-sim-ui skill to validate syntax, unit tests, and desktop/mobile UI plugin layout.",
+    "Add a new optional HUD plugin registered via UIPluginManager with pure math in src/ui/uiPluginMath.js.",
+    "Audit mobile <=780px responsiveness and ensure no HUD or plugin overlays collide with #touch-controls."
+  ],
+  "keywords": [
+    "threejs",
+    "vanilla-esm",
+    "medical-simulation",
+    "ct-scanner",
+    "mri-3t",
+    "ui-plugins",
+    "responsive-hud"
+  ]
+}

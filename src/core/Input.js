@@ -13,6 +13,8 @@ export class Input {
       jump: false, jumpPressed: false,
       run: false,
       interactPressed: false, exitPressed: false,
+      minimapPressed: false, cameraModePressed: false, lightingPressed: false,
+      hudCompactPressed: false, pluginsPressed: false,
       camDX: 0, camDY: 0, zoom: 0,
     };
     this.keys = new Set();
@@ -58,7 +60,8 @@ export class Input {
         (t.closest && t.closest('.modal-card, .gantry-panel, .ui-panel') && e.code !== 'Escape'))) {
       return;
     }
-    if (GAME_KEYS.has(e.code)) {
+    const hasMod = !!(e.ctrlKey || e.metaKey || e.altKey);
+    if (GAME_KEYS.has(e.code) && !hasMod) {
       // Evita el scroll y que Espacio/Enter "vuelvan a pulsar" un botón con foco
       if (e.code !== 'Enter' && e.code !== 'Escape') e.preventDefault();
     }
@@ -67,8 +70,16 @@ export class Input {
         if (e.code === 'Space') this.state.jumpPressed = true;
         if (e.code === 'KeyE') this.state.interactPressed = true;
         if (e.code === 'Escape') this.state.exitPressed = true;
+        // Atajos de UI/cámara/iluminación: nunca interferir con combinaciones Ctrl/Meta/Alt del navegador
+        if (!hasMod) {
+          if (e.code === 'KeyM') this.state.minimapPressed = true;
+          if (e.code === 'KeyC') this.state.cameraModePressed = true;
+          if (e.code === 'KeyT') this.state.lightingPressed = true;
+          if (e.code === 'KeyH') this.state.hudCompactPressed = true;
+          if (e.code === 'KeyP') this.state.pluginsPressed = true;
+        }
       }
-      this.keys.add(e.code);
+      if (!hasMod) this.keys.add(e.code);
     } else {
       this.keys.delete(e.code);
     }
@@ -108,6 +119,11 @@ export class Input {
     s.jumpPressed = false;
     s.interactPressed = false;
     s.exitPressed = false;
+    s.minimapPressed = false;
+    s.cameraModePressed = false;
+    s.lightingPressed = false;
+    s.hudCompactPressed = false;
+    s.pluginsPressed = false;
     s.camDX = 0; s.camDY = 0; s.zoom = 0;
   }
 

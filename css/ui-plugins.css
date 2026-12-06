@@ -1,0 +1,1083 @@
+/* ui-plugins.css — Estilos modulares para Plugins UI, HUD compacto, Asistente Clínico, Bitácora 25 Casos y corrección Planificador RM */
+
+/* ==========================================================================
+   1. Affordances interactivos del HUD principal
+   ========================================================================== */
+.mission-steps .step.clickable {
+  cursor: pointer;
+  transition: transform 0.1s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+.mission-steps .step.clickable:hover {
+  border-color: #38bdf8;
+  color: #f8fafc;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.28);
+}
+.mission-steps .step.clickable:active {
+  transform: translateY(1px);
+}
+.mission-steps .step.clickable:focus-visible,
+.rank-pill:focus-visible,
+.hud-prompt:focus-visible,
+.uip-qd-btn:focus-visible,
+.uip-minimap-toggle:focus-visible,
+.uip-minimap-btn:focus-visible,
+.uip-prog-tab:focus-visible,
+.uip-prog-row:focus-visible,
+.plugins-preset-btn:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.rank-pill[role="button"],
+#hudRankPill {
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, transform 0.1s ease, box-shadow 0.16s ease;
+}
+.rank-pill[role="button"]:hover,
+#hudRankPill:hover {
+  border-color: #7dd3fc;
+  background: rgba(14, 116, 144, 0.35);
+  box-shadow: 0 4px 0 rgba(2, 6, 23, 0.65), 0 0 14px rgba(56, 189, 248, 0.3);
+}
+.rank-pill[role="button"]:active,
+#hudRankPill:active {
+  transform: translateY(1px);
+}
+
+#btnOpenPlugins:hover {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.22);
+}
+
+/* Prompt contextual clicable elevado sobre el QuickControls dock */
+.hud-prompt {
+  pointer-events: auto;
+  cursor: pointer;
+  bottom: 68px;
+  max-width: calc(100vw - 24px);
+  transition: transform 0.12s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+.hud-prompt:hover {
+  border-color: #67e8f9;
+  background: rgba(12, 26, 46, 0.96);
+  box-shadow: 0 8px 28px rgba(34, 211, 238, 0.48);
+  transform: translateX(-50%) translateY(-1px);
+}
+.hud-prompt:active {
+  transform: translateX(-50%) translateY(1px);
+}
+
+/* ==========================================================================
+   2. Modo HUD Compacto (tecla H)
+   ========================================================================== */
+body.hud-compact #hudModeBadge,
+body.hud-compact #hudStreakBadge,
+body.hud-compact .coin-pill,
+body.hud-compact #btnToggleCoat,
+body.hud-compact #btnOpenHelp,
+body.hud-compact #btnToggleMute {
+  display: none !important;
+}
+body.hud-compact .mission-card {
+  padding: 6px 10px;
+  gap: 4px;
+}
+body.hud-compact .case-badge {
+  font-size: 12.5px;
+}
+body.hud-compact .hud-pill,
+body.hud-compact .hud-btn {
+  padding: 5px 9px;
+  font-size: 12px;
+}
+body.hud-compact .wing-btn {
+  padding: 4px 8px;
+  font-size: 11.5px;
+}
+
+/* ==========================================================================
+   3. Popover Gestor de Plugins UI (.plugins-popover)
+   ========================================================================== */
+.plugins-popover {
+  position: fixed;
+  top: 66px;
+  right: 12px;
+  width: 344px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 84px);
+  overflow-y: auto;
+  z-index: 42;
+  pointer-events: auto;
+  background: rgba(11, 18, 34, 0.96);
+  border: 1.5px solid rgba(56, 189, 248, 0.52);
+  border-radius: 16px;
+  padding: 13px;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 20px 54px rgba(2, 6, 23, 0.8), 0 0 0 1px rgba(148, 163, 184, 0.1) inset;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.plugins-popover-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.plugins-popover-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #f1f5f9;
+  letter-spacing: 0.2px;
+}
+.plugins-popover-sub {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 2px;
+  line-height: 1.3;
+}
+
+.plugins-popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.plugins-popover-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: rgba(30, 41, 59, 0.62);
+  border: 1px solid rgba(71, 85, 105, 0.52);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.plugins-popover-row:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(30, 41, 59, 0.9);
+}
+.plugins-row-icon {
+  font-size: 17px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.plugins-row-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.plugins-row-name {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #e2e8f0;
+  line-height: 1.2;
+}
+.plugins-row-desc {
+  font-size: 10.5px;
+  color: #94a3b8;
+  line-height: 1.25;
+}
+
+/* Switch toggle accesible */
+.plugins-switch {
+  position: relative;
+  display: inline-block;
+  width: 38px;
+  height: 22px;
+  flex-shrink: 0;
+}
+.plugins-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  position: absolute;
+}
+.plugins-switch-slider {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: #334155;
+  border: 1px solid #475569;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+.plugins-switch-slider::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #cbd5e1;
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+.plugins-switch input:checked + .plugins-switch-slider {
+  background: linear-gradient(135deg, #0284c7, #10b981);
+  border-color: #38bdf8;
+}
+.plugins-switch input:checked + .plugins-switch-slider::before {
+  transform: translateX(16px);
+  background: #ffffff;
+}
+.plugins-switch input:focus-visible + .plugins-switch-slider {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.plugins-popover-divider {
+  height: 1px;
+  background: rgba(71, 85, 105, 0.5);
+}
+
+.plugins-popover-presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.plugins-preset-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.plugins-preset-btn:hover {
+  border-color: #38bdf8;
+  background: rgba(30, 58, 95, 0.65);
+}
+.plugins-preset-btn small {
+  font-size: 10px;
+  font-weight: 700;
+  color: #7dd3fc;
+}
+.plugins-preset-btn.active small {
+  color: #e0f2fe;
+}
+
+/* ==========================================================================
+   4. Minimapa y Brújula (.uip-minimap)
+   ========================================================================== */
+.uip-minimap {
+  position: fixed;
+  left: 14px;
+  bottom: 14px;
+  z-index: 22;
+  pointer-events: auto;
+}
+
+.uip-minimap-card {
+  width: 248px;
+  max-width: calc(100vw - 24px);
+  background: rgba(11, 18, 34, 0.92);
+  border: 1.5px solid rgba(56, 189, 248, 0.48);
+  border-radius: 14px;
+  padding: 8px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 12px 32px rgba(2, 6, 23, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.uip-minimap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.uip-minimap-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #e2e8f0;
+}
+.uip-minimap-wing {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(14, 165, 233, 0.2);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+.uip-minimap-wing.is-rm {
+  background: rgba(168, 85, 247, 0.24);
+  color: #f0abfc;
+  border-color: rgba(192, 132, 252, 0.55);
+}
+
+.uip-minimap-btn {
+  width: 24px;
+  height: 22px;
+  border-radius: 7px;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid #475569;
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.uip-minimap-btn:hover {
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+
+.uip-minimap-stage {
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid rgba(71, 85, 105, 0.65);
+  background: #070e1c;
+}
+.uip-minimap-canvas {
+  display: block;
+  width: 230px;
+  height: 114px;
+  max-width: 100%;
+}
+
+.uip-minimap-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 700;
+  color: #bae6fd;
+  padding: 0 2px;
+  font-variant-numeric: tabular-nums;
+}
+.uip-minimap-compass {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.uip-minimap-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: rgba(11, 18, 34, 0.92);
+  border: 1.5px solid rgba(56, 189, 248, 0.55);
+  color: #e2e8f0;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.6);
+}
+.uip-minimap-toggle:hover {
+  border-color: #7dd3fc;
+  color: #ffffff;
+}
+.uip-mini-dist {
+  font-family: "Consolas", "Courier New", monospace;
+  font-size: 11px;
+  color: #7dd3fc;
+}
+
+/* ==========================================================================
+   5. Dock de Accesos Rápidos 3D (.uip-quickdock)
+   ========================================================================== */
+.uip-quickdock {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 22;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 999px;
+  background: rgba(11, 18, 34, 0.9);
+  border: 1.5px solid rgba(71, 85, 105, 0.72);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 28px rgba(2, 6, 23, 0.68);
+  max-width: calc(100vw - 24px);
+}
+
+.uip-qd-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(71, 85, 105, 0.7);
+  color: #e2e8f0;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.08s ease;
+}
+.uip-qd-btn:hover {
+  background: rgba(14, 116, 144, 0.35);
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+.uip-qd-btn:active {
+  transform: translateY(1px);
+}
+.uip-qd-btn.active {
+  background: #0284c7;
+  border-color: #7dd3fc;
+  color: #ffffff;
+}
+.uip-qd-btn-accent {
+  border-color: rgba(52, 211, 153, 0.5);
+  background: rgba(6, 78, 59, 0.42);
+  color: #d1fae5;
+}
+.uip-qd-btn-accent:hover {
+  background: rgba(16, 185, 129, 0.32);
+  border-color: #34d399;
+}
+.uip-qd-ico {
+  font-size: 13px;
+  line-height: 1;
+}
+.uip-qd-kbd {
+  font-family: "Consolas", "Courier New", monospace;
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #94a3b8;
+}
+.uip-qd-btn.active .uip-qd-kbd {
+  color: #e0f2fe;
+  border-color: rgba(224, 242, 254, 0.5);
+}
+
+/* ==========================================================================
+   6. Asistente Clínico en Vivo (.uip-coach-card)
+   ========================================================================== */
+.uip-coach-card {
+  background: rgba(15, 23, 42, 0.88);
+  border: 1.5px solid rgba(56, 189, 248, 0.45);
+  border-radius: 10px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.18s ease;
+}
+.uip-coach-card.uip-coach-mri {
+  background: rgba(24, 15, 48, 0.88);
+  border-color: rgba(192, 132, 252, 0.48);
+}
+.uip-coach-card.is-complete {
+  border-color: rgba(52, 211, 153, 0.72);
+  box-shadow: 0 0 14px rgba(16, 185, 129, 0.16);
+}
+
+.uip-coach-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.uip-coach-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: #e2e8f0;
+  letter-spacing: 0.2px;
+}
+.uip-coach-pct {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  font-variant-numeric: tabular-nums;
+}
+.uip-coach-mri .uip-coach-pct {
+  background: rgba(192, 132, 252, 0.18);
+  color: #f0abfc;
+  border-color: rgba(192, 132, 252, 0.45);
+}
+.uip-coach-pct.is-done {
+  background: rgba(16, 185, 129, 0.22);
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.6);
+}
+
+.uip-coach-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(51, 65, 85, 0.75);
+  overflow: hidden;
+}
+.uip-coach-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0ea5e9, #38bdf8);
+  transition: width 0.22s ease;
+}
+.uip-coach-fill.is-mri {
+  background: linear-gradient(90deg, #9333ea, #e879f9);
+}
+.uip-coach-fill.is-done {
+  background: linear-gradient(90deg, #10b981, #34d399);
+}
+
+.uip-coach-sub {
+  font-size: 10px;
+  color: #94a3b8;
+  line-height: 1.25;
+}
+
+.uip-coach-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.uip-coach-pill {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  font-size: 10px;
+  line-height: 1.2;
+  min-width: 0;
+}
+.uip-coach-pill.ok {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  color: #d1fae5;
+}
+.uip-coach-pill.pending {
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.36);
+  color: #fef3c7;
+}
+.uip-coach-icon {
+  font-weight: 900;
+  flex-shrink: 0;
+}
+.uip-coach-pill.ok .uip-coach-icon {
+  color: #34d399;
+}
+.uip-coach-pill.pending .uip-coach-icon {
+  color: #fbbf24;
+}
+.uip-coach-label {
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.uip-coach-val {
+  margin-left: auto;
+  font-family: "Consolas", "Courier New", monospace;
+  font-size: 9.5px;
+  opacity: 0.92;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 68px;
+}
+
+/* ==========================================================================
+   7. Bitácora Clínica Unificada 25 Casos (.uip-progress-modal)
+   ========================================================================== */
+.uip-progress-modal {
+  z-index: 45;
+}
+.uip-progress-card {
+  max-width: 790px;
+  width: 100%;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+}
+
+.uip-prog-rank-banner {
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.2), rgba(15, 23, 42, 0.92));
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  border-radius: 12px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.uip-prog-rank-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.uip-prog-rank-kicker {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  color: #7dd3fc;
+}
+.uip-prog-rank-name {
+  font-size: 17px;
+  font-weight: 900;
+  color: #f8fafc;
+}
+.uip-prog-rank-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.uip-prog-stat-pill {
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid #334155;
+}
+.uip-prog-stat-pill.is-xp {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+.uip-prog-stat-pill.is-coin {
+  border-color: rgba(250, 204, 21, 0.55);
+  color: #fef08a;
+}
+
+.uip-prog-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.uip-prog-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.95);
+  border: 1px solid rgba(71, 85, 105, 0.5);
+  overflow: hidden;
+}
+.uip-prog-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0ea5e9, #34d399);
+  transition: width 0.25s ease;
+}
+.uip-prog-rank-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.uip-prog-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.uip-prog-metric {
+  background: rgba(30, 41, 59, 0.72);
+  border: 1px solid #334155;
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.uip-prog-metric span {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #94a3b8;
+}
+.uip-prog-metric strong {
+  font-size: 18px;
+  font-weight: 900;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}
+.uip-prog-metric small {
+  font-size: 10px;
+  color: #94a3b8;
+}
+.uip-prog-metric.is-total {
+  border-color: rgba(52, 211, 153, 0.45);
+}
+.uip-prog-metric.is-total strong {
+  color: #6ee7b7;
+}
+.uip-prog-metric.is-ct {
+  border-color: rgba(56, 189, 248, 0.42);
+}
+.uip-prog-metric.is-ct strong {
+  color: #7dd3fc;
+}
+.uip-prog-metric.is-rm {
+  border-color: rgba(192, 132, 252, 0.42);
+}
+.uip-prog-metric.is-rm strong {
+  color: #f0abfc;
+}
+
+.uip-prog-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.uip-prog-tab {
+  flex: 1 1 160px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: #1e293b;
+  border: 1.5px solid #334155;
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.uip-prog-tab:hover {
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+.uip-prog-tab.active {
+  background: rgba(2, 132, 199, 0.32);
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+.uip-prog-tab.is-rm:hover {
+  border-color: #c084fc;
+}
+.uip-prog-tab.is-rm.active {
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.45), rgba(219, 39, 119, 0.35));
+  border-color: #e879f9;
+  color: #ffffff;
+}
+.uip-prog-tab-count {
+  font-size: 10.5px;
+  font-family: "Consolas", "Courier New", monospace;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.65);
+}
+
+.uip-prog-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 36vh;
+  min-height: 150px;
+  overflow-y: auto;
+  padding-right: 3px;
+}
+.uip-prog-row {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(30, 41, 59, 0.68);
+  border: 1px solid #334155;
+  color: #e2e8f0;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.08s ease;
+}
+.uip-prog-row:hover {
+  border-color: #38bdf8;
+  background: rgba(30, 58, 95, 0.55);
+}
+.uip-prog-row.is-rm:hover {
+  border-color: #c084fc;
+  background: rgba(88, 28, 135, 0.35);
+}
+.uip-prog-row.is-done {
+  border-left: 3px solid #34d399;
+}
+.uip-prog-row.is-current {
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.55) inset;
+}
+.uip-prog-row-main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.uip-prog-idx {
+  font-family: "Consolas", "Courier New", monospace;
+  font-size: 11px;
+  font-weight: 800;
+  color: #7dd3fc;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid #334155;
+  border-radius: 7px;
+  padding: 3px 6px;
+  flex-shrink: 0;
+}
+.uip-prog-row.is-rm .uip-prog-idx {
+  color: #f0abfc;
+}
+.uip-prog-row-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #f1f5f9;
+  line-height: 1.25;
+}
+.uip-prog-row-sub {
+  font-size: 10.5px;
+  color: #94a3b8;
+  margin-top: 1px;
+}
+.uip-prog-row-right {
+  flex-shrink: 0;
+}
+.uip-prog-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  font-size: 11.5px;
+  color: #d1fae5;
+  font-variant-numeric: tabular-nums;
+}
+.uip-prog-score.is-rm {
+  background: rgba(168, 85, 247, 0.2);
+  border-color: rgba(192, 132, 252, 0.5);
+  color: #f5d0fe;
+}
+.uip-prog-stars {
+  font-size: 11px;
+  letter-spacing: 0.5px;
+}
+.uip-prog-pending {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #94a3b8;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid #334155;
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+
+.uip-prog-footer {
+  justify-content: space-between;
+  margin-top: 2px;
+}
+
+/* ==========================================================================
+   8. FIX CSS existente en #mriPlanResultsModal (.compare-slices / .slice-box)
+   ========================================================================== */
+.compare-slices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  align-items: start;
+}
+.slice-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(168, 85, 247, 0.36);
+  border-radius: 10px;
+  padding: 8px;
+}
+.slice-box canvas {
+  width: 100%;
+  max-width: 210px;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  display: block;
+  background: #020617;
+}
+.slice-box span {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+  text-align: center;
+}
+
+/* ==========================================================================
+   9. Reglas Responsivas (Tablet / Móvil sin overflow ni colisión táctil)
+   ========================================================================== */
+@media (max-width: 1040px) and (min-width: 781px) {
+  .uip-quickdock {
+    left: auto;
+    right: 14px;
+    transform: none;
+  }
+}
+
+@media (max-width: 780px) {
+  .hud-top {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    gap: 6px;
+    max-width: calc(100vw - 16px);
+  }
+  .mission-card {
+    padding: 6px 9px;
+    gap: 4px;
+    max-width: 100%;
+  }
+  .case-badge {
+    font-size: 12.5px;
+  }
+  .hud-right-group {
+    gap: 5px;
+    justify-content: flex-start;
+    max-width: 100%;
+  }
+  .hud-pill,
+  .hud-btn {
+    padding: 5px 8px;
+    font-size: 11.5px;
+  }
+  .wing-btn {
+    padding: 4px 7px;
+    font-size: 11px;
+  }
+  .xray-banner {
+    top: 158px;
+    max-width: calc(100vw - 16px);
+    white-space: normal;
+    text-align: center;
+    font-size: 12px;
+    padding: 7px 12px;
+  }
+  .hud-prompt {
+    bottom: 156px;
+    font-size: 12px;
+    padding: 8px 14px;
+    white-space: normal;
+    text-align: center;
+    max-width: calc(100vw - 20px);
+  }
+
+  /* Minimapa colapsado arriba-izquierda debajo del HUD, lejos del joystick táctil */
+  .uip-minimap {
+    top: 162px;
+    left: 8px;
+    bottom: auto;
+    z-index: 24;
+  }
+  body.hud-compact .uip-minimap {
+    top: 108px;
+  }
+  .uip-minimap-card {
+    width: min(244px, calc(100vw - 16px));
+  }
+
+  /* QuickControls en píldoras solo-icono arriba-derecha debajo del HUD, lejos de TouchControls */
+  .uip-quickdock {
+    top: 162px;
+    right: 8px;
+    left: auto;
+    bottom: auto;
+    transform: none;
+    padding: 4px 5px;
+    gap: 4px;
+    z-index: 24;
+  }
+  body.hud-compact .uip-quickdock {
+    top: 108px;
+  }
+  .uip-qd-text,
+  .uip-qd-kbd {
+    display: none;
+  }
+  .uip-qd-btn {
+    padding: 6px 8px;
+    min-width: 34px;
+    justify-content: center;
+  }
+
+  .plugins-popover {
+    top: 56px;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100vh - 72px);
+  }
+
+  .uip-prog-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .uip-prog-list {
+    max-height: 42vh;
+  }
+  .uip-prog-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .uip-prog-footer button {
+    width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .uip-minimap {
+    top: 176px;
+  }
+  .uip-quickdock {
+    top: 176px;
+  }
+  body.hud-compact .uip-minimap,
+  body.hud-compact .uip-quickdock {
+    top: 114px;
+  }
+  .uip-coach-grid {
+    grid-template-columns: 1fr;
+  }
+  .plugins-popover-presets {
+    grid-template-columns: 1fr;
+  }
+  .compare-slices {
+    grid-template-columns: 1fr;
+  }
+  .uip-prog-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .uip-prog-row-right {
+    align-self: flex-end;
+  }
+}
