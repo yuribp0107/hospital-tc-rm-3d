@@ -1,6 +1,7 @@
 // MinimapPlugin.js — Plano 2D interactivo del Hospital TC + RM 3.0T y brújula al objetivo activo
 import {
   HOSPITAL_BOUNDS,
+  WORLD_BOUNDS,
   projectWorldToMinimap,
   computeWaypointInfo,
 } from '../uiPluginMath.js';
@@ -15,8 +16,9 @@ const STATION_META = {
   gantry: { short: 'Escáner TC', color: '#facc15', wing: 'tc', x: 0.95, z: -1.35 },
   console: { short: 'Consola TC', color: '#34d399', wing: 'tc', x: 7.4, z: -2.5 },
   wardrobe: { short: 'Vestuario', color: '#818cf8', wing: 'tc', x: -6.1, z: 5.2 },
-  'mri-console': { short: 'Consola RM', color: '#ec4899', wing: 'rm', x: 14.2, z: -2.2 },
-  'mri-gantry': { short: 'Imán RM 3.0T', color: '#a855f7', wing: 'rm', x: 19.4, z: -0.8 },
+  'mri-gantry': { short: 'PosiCoil RM', color: '#a855f7', wing: 'rm', x: 19.4, z: -0.8 },
+  'mri-console': { short: 'Planificador RM', color: '#ec4899', wing: 'rm', x: 14.2, z: -2.2 },
+  'mri-wardrobe': { short: 'Vestuario RM', color: '#818cf8', wing: 'rm', x: 12.6, z: 5.2 },
 };
 
 const FALLBACK_STATIONS = Object.entries(STATION_META).map(([id, m]) => ({
@@ -50,7 +52,10 @@ function getCompassFromWaypoint(info) {
 function getActiveObjectiveId(snapshot) {
   if (!snapshot) return 'order';
   if (snapshot.activeWing === 'rm') {
-    return snapshot.mriState?.inIsocenter ? 'mri-console' : 'mri-gantry';
+    if (Number(snapshot.mriMissionStep) === 2 || snapshot.mriState?.inIsocenter) {
+      return 'mri-console';
+    }
+    return 'mri-gantry';
   }
   const step = Number(snapshot.missionStep) || 1;
   if (step === 1) return 'order';
@@ -123,37 +128,44 @@ export function createMinimapPlugin() {
     }
   }
 
-  function getStationsList(snap) {
-    const src = Array.isArray(snap?.stations) && snap.stations.length > 0
-      ? snap.stations
-      : FALLBACK_STATIONS;
-    return src.map((st) => {
-      const meta = STATION_META[st.id] || {};
-      const x = Number.isFinite(st.x) ? st.x : (st.pos?.x ?? meta.x ?? 0);
-      const z = Number.isFinite(st.z) ? st.z : (st.pos?.z ?? meta.z ?? 0);
-      return {
-        id: st.id,
-        label: st.label || meta.short || st.id,
-        x,
-        z,
-        wing: st.wing || meta.wing || (x >= 11.25 ? 'rm' : 'tc'),
-        color: meta.color || '#38bdf8',
-      };
-    });
+  function getActiveWorldBounds(snap) {
+    return snap?.activeWing === 'rm' ? WORLD_BOUNDS.rm : WORLD_BOUNDS.tc;
   }
 
-  function drawLine(x1, z1, x2, z2) {
-    const a = projectWorldToMinimap(x1, z1, CANVAS_W, CANVAS_H, CANVAS_PAD);
-    const b = projectWorldToMinimap(x2, z2, CANVAS_W, CANVAS_H, CANVAS_PAD);
+  function getStationsList(snap) {
+    const activeWorld = snap?.activeWing === 'rm' ? 'rm' : 'tc';
+    const src = Array.isArray(snap?.stations) && snap.stations.length > 0
+      ? snap.stations
+      : FALLBACK_STATIONS.filter((st) => st.wing === activeWorld);
+    return src
+      .map((st) => {
+        const meta = STATION_META[st.id] || {};
+        const x = Number.isFinite(st.x) ? st.x : (st.pos?.x ?? meta.x ?? 0);
+        const z = Number.isFinite(st.z) ? st.z : (st.pos?.z ?? meta.z ?? 0);
+        return {
+          id: st.id,
+          label: st.label || meta.short || st.id,
+          x,
+          z,
+          wing: st.wing || meta.wing || (x >= 11.25 ? 'rm' : 'tc'),
+          color: meta.color || '#38bdf8',
+        };
+      })
+      .filter((st) => st.wing === activeWorld);
+  }
+
+  function drawLine(x1, z1, x2, z2, bounds = HOSPITAL_BOUNDS) {
+    const a = projectWorldToMinimap(x1, z1, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
+    const b = projectWorldToMinimap(x2, z2, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
     ctx.beginPath();
     ctx.moveTo(a.px, a.py);
     ctx.lineTo(b.px, b.py);
     ctx.stroke();
   }
 
-  function fillWorldRect(x1, z1, x2, z2, fillStyle, strokeStyle = null, lineWidth = 1) {
-    const a = projectWorldToMinimap(x1, z1, CANVAS_W, CANVAS_H, CANVAS_PAD);
-    const b = projectWorldToMinimap(x2, z2, CANVAS_W, CANVAS_H, CANVAS_PAD);
+  function fillWorldRect(x1, z1, x2, z2, fillStyle, strokeStyle = null, lineWidth = 1, bounds = HOSPITAL_BOUNDS) {
+    const a = projectWorldToMinimap(x1, z1, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
+    const b = projectWorldToMinimap(x2, z2, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
     const rx = Math.min(a.px, b.px);
     const ry = Math.min(a.py, b.py);
     const rw = Math.abs(b.px - a.px);
@@ -174,13 +186,16 @@ export function createMinimapPlugin() {
     if (!ctx || !canvas) return;
     resizeCanvas();
 
-    const { minX, maxX, minZ, maxZ } = HOSPITAL_BOUNDS;
+    const activeWorld = snap?.activeWing === 'rm' ? 'rm' : 'tc';
+    const isRM = activeWorld === 'rm';
+    const bounds = getActiveWorldBounds(snap);
+    const { minX, maxX, minZ, maxZ } = bounds;
     const stations = getStationsList(snap);
     cachedStations = stations;
 
     const activeObjId = getActiveObjectiveId(snap);
     const activeStation = stations.find((s) => s.id === activeObjId) || stations[0] || null;
-    const playerPos = snap?.playerPos || { x: 0, y: 0, z: 7.2 };
+    const playerPos = snap?.playerPos || (isRM ? { x: 14.2, y: 0, z: 5.8 } : { x: 0, y: 0, z: 7.2 });
     const playerYaw = Number.isFinite(snap?.playerYaw) ? snap.playerYaw : 0;
 
     // 1. Fondo clínico oscuro
@@ -188,106 +203,92 @@ export function createMinimapPlugin() {
     ctx.fillStyle = '#070e1c';
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-    // 2. Zonas de piso (Ala TC vs Ala RM 3.0T)
-    fillWorldRect(minX, minZ, 4.2, maxZ, 'rgba(14, 165, 233, 0.11)'); // Sala TC + Recepción
-    fillWorldRect(4.2, minZ, 11.25, maxZ, 'rgba(16, 185, 129, 0.08)'); // Sala Consola TC
-    fillWorldRect(11.25, minZ, 17.2, maxZ, 'rgba(139, 92, 246, 0.11)'); // Zona III Consola RM
-    fillWorldRect(17.2, minZ, maxX, maxZ, 'rgba(192, 132, 252, 0.12)'); // Zona IV Imán 3.0T
-
-    // Resaltar ligeramente el ala activa
-    if (snap?.activeWing === 'rm') {
-      fillWorldRect(11.25, minZ, maxX, maxZ, 'rgba(192, 132, 252, 0.06)', 'rgba(192, 132, 252, 0.35)', 1);
-    } else {
-      fillWorldRect(minX, minZ, 11.25, maxZ, 'rgba(56, 189, 248, 0.05)', 'rgba(56, 189, 248, 0.32)', 1);
-    }
-
-    // 3. Perímetro exterior del hospital
-    fillWorldRect(minX, minZ, maxX, maxZ, null, 'rgba(148, 163, 184, 0.55)', 1.25);
-
-    // 4. Muros divisores internos con vanos de puertas y ventanas blindadas
     ctx.lineCap = 'square';
 
-    // Muro X = 4.2 (Sala TC <-> Consola TC, vidrio plomado Z -5.8..0.8, puerta Z 2.0..4.6, pasillo RM Z 5.0..7.6)
-    ctx.strokeStyle = 'rgba(203, 213, 225, 0.72)';
-    ctx.lineWidth = 1.6;
-    drawLine(4.2, minZ, 4.2, -5.8);
-    drawLine(4.2, 0.8, 4.2, 2.0);
-    drawLine(4.2, 4.6, 4.2, 5.0);
-    drawLine(4.2, 7.6, 4.2, maxZ);
-    // Vidrio plomado
-    ctx.strokeStyle = 'rgba(250, 204, 21, 0.65)';
-    ctx.lineWidth = 1.4;
-    drawLine(4.2, -5.8, 4.2, 0.8);
+    if (isRM) {
+      // Mundo RM 3.0T aislado (X: 11.25..26.5)
+      fillWorldRect(minX, minZ, 17.2, maxZ, 'rgba(139, 92, 246, 0.13)', null, 1, bounds); // Zona III
+      fillWorldRect(17.2, minZ, maxX, maxZ, 'rgba(192, 132, 252, 0.14)', null, 1, bounds); // Zona IV
+      fillWorldRect(minX, minZ, maxX, maxZ, null, 'rgba(192, 132, 252, 0.65)', 1.4, bounds);
 
-    // Muro X = 11.25 (Divisor Ala TC / Ala RM 3.0T, portal abierto Z 4.8..7.8)
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.82)';
-    ctx.lineWidth = 2;
-    drawLine(11.25, minZ, 11.25, 4.8);
-    drawLine(11.25, 7.8, 11.25, maxZ);
-    // Marco portal RM
-    ctx.strokeStyle = 'rgba(192, 132, 252, 0.65)';
-    ctx.lineWidth = 1;
-    ctx.setLineDash([2, 2]);
-    drawLine(11.25, 4.8, 11.25, 7.8);
-    ctx.setLineDash([]);
+      // Muro X = 17.2 (Zona III <-> Zona IV Imán, ventana Faraday Z -6.0..1.0, puerta RF Z 2.0..4.6)
+      ctx.strokeStyle = 'rgba(216, 180, 254, 0.78)';
+      ctx.lineWidth = 1.6;
+      drawLine(17.2, minZ, 17.2, -6.0, bounds);
+      drawLine(17.2, 1.0, 17.2, 2.0, bounds);
+      drawLine(17.2, 4.6, 17.2, maxZ, bounds);
+      // Ventana RF cobre
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.78)';
+      ctx.lineWidth = 1.5;
+      drawLine(17.2, -6.0, 17.2, 1.0, bounds);
 
-    // Muro X = 17.2 (Zona III <-> Zona IV Imán, ventana Faraday Z -6.0..1.0, puerta RF Z 2.0..4.6)
-    ctx.strokeStyle = 'rgba(216, 180, 254, 0.72)';
-    ctx.lineWidth = 1.6;
-    drawLine(17.2, minZ, 17.2, -6.0);
-    drawLine(17.2, 1.0, 17.2, 2.0);
-    drawLine(17.2, 4.6, 17.2, maxZ);
-    // Ventana RF cobre
-    ctx.strokeStyle = 'rgba(245, 158, 11, 0.7)';
-    ctx.lineWidth = 1.4;
-    drawLine(17.2, -6.0, 17.2, 1.0);
+      // Etiquetas de zonas RM
+      ctx.font = '700 8px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      const lblZ3 = projectWorldToMinimap(14.2, -6.5, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
+      const lblZ4 = projectWorldToMinimap(21.9, -6.5, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
+      ctx.fillStyle = 'rgba(244, 114, 182, 0.85)';
+      ctx.fillText('RM ZONA III', lblZ3.px, lblZ3.py + 1);
+      ctx.fillStyle = 'rgba(216, 180, 254, 0.88)';
+      ctx.fillText('IMÁN 3.0T · Z-IV', lblZ4.px, lblZ4.py + 1);
 
-    // 5. Etiquetas discretas de zonas
-    ctx.font = '700 7.5px "Segoe UI", system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    const lblTC = projectWorldToMinimap(-1.8, -6.5, CANVAS_W, CANVAS_H, CANVAS_PAD);
-    const lblCon = projectWorldToMinimap(7.7, -6.5, CANVAS_W, CANVAS_H, CANVAS_PAD);
-    const lblZ3 = projectWorldToMinimap(14.2, -6.5, CANVAS_W, CANVAS_H, CANVAS_PAD);
-    const lblZ4 = projectWorldToMinimap(21.9, -6.5, CANVAS_W, CANVAS_H, CANVAS_PAD);
-    ctx.fillStyle = 'rgba(125, 211, 252, 0.72)';
-    ctx.fillText('SALA TC', lblTC.px, lblTC.py + 1);
-    ctx.fillStyle = 'rgba(110, 231, 183, 0.72)';
-    ctx.fillText('CONSOLA', lblCon.px, lblCon.py + 1);
-    ctx.fillStyle = 'rgba(244, 114, 182, 0.78)';
-    ctx.fillText('RM Z-III', lblZ3.px, lblZ3.py + 1);
-    ctx.fillStyle = 'rgba(216, 180, 254, 0.8)';
-    ctx.fillText('IMÁN 3.0T', lblZ4.px, lblZ4.py + 1);
+      // Perímetro 5 Gauss + Imán RM 3.0T + camilla
+      ctx.save();
+      ctx.setLineDash([2, 2]);
+      fillWorldRect(18.9, -4.4, 25.1, 2.0, null, 'rgba(250, 204, 21, 0.4)', 1.0, bounds);
+      ctx.restore();
+      fillWorldRect(20.7, -3.4, 23.3, -1.0, 'rgba(168, 85, 247, 0.28)', 'rgba(216, 180, 254, 0.88)', 1.2, bounds);
+      fillWorldRect(21.55, -1.0, 22.45, 1.2, 'rgba(148, 163, 184, 0.32)', 'rgba(192, 132, 252, 0.65)', 0.9, bounds);
+      const mriCenter = projectWorldToMinimap(22.0, -2.2, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
+      ctx.beginPath();
+      ctx.arc(mriCenter.px, mriCenter.py, 3.4, 0, Math.PI * 2);
+      ctx.fillStyle = '#c084fc';
+      ctx.fill();
+    } else {
+      // Mundo TC aislado (X: -8..+11.25)
+      fillWorldRect(minX, minZ, 4.2, maxZ, 'rgba(14, 165, 233, 0.12)', null, 1, bounds); // Sala TC + Recepción
+      fillWorldRect(4.2, minZ, maxX, maxZ, 'rgba(16, 185, 129, 0.10)', null, 1, bounds); // Sala Consola TC
+      fillWorldRect(minX, minZ, maxX, maxZ, null, 'rgba(56, 189, 248, 0.6)', 1.4, bounds);
 
-    // 6. Marcadores de equipos mayores: Escáner TC (-1.5, -2.5) e Imán RM (22.0, -2.2)
-    // Tomógrafo TC + camilla
-    fillWorldRect(-2.95, -3.15, -0.05, -1.85, 'rgba(56, 189, 248, 0.25)', 'rgba(125, 211, 252, 0.85)', 1.2);
-    fillWorldRect(-1.95, -1.85, -1.05, 0.3, 'rgba(148, 163, 184, 0.32)', 'rgba(148, 163, 184, 0.65)', 0.9);
-    const ctCenter = projectWorldToMinimap(-1.5, -2.5, CANVAS_W, CANVAS_H, CANVAS_PAD);
-    ctx.beginPath();
-    ctx.arc(ctCenter.px, ctCenter.py, 2.8, 0, Math.PI * 2);
-    ctx.fillStyle = snap?.xrayActive ? '#ef4444' : '#0284c7';
-    ctx.fill();
+      // Muro X = 4.2 (Sala TC <-> Consola TC, vidrio plomado Z -5.8..0.8, puerta Z 2.0..4.6, sur cerrado 4.6..maxZ)
+      ctx.strokeStyle = 'rgba(203, 213, 225, 0.78)';
+      ctx.lineWidth = 1.6;
+      drawLine(4.2, minZ, 4.2, -5.8, bounds);
+      drawLine(4.2, 0.8, 4.2, 2.0, bounds);
+      drawLine(4.2, 4.6, 4.2, maxZ, bounds);
+      // Vidrio plomado
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
+      ctx.lineWidth = 1.5;
+      drawLine(4.2, -5.8, 4.2, 0.8, bounds);
 
-    // Perímetro 5 Gauss + Imán RM 3.0T + camilla
-    ctx.save();
-    ctx.setLineDash([2, 2]);
-    fillWorldRect(18.9, -4.4, 25.1, 2.0, null, 'rgba(250, 204, 21, 0.35)', 0.9);
-    ctx.restore();
-    fillWorldRect(20.7, -3.4, 23.3, -1.0, 'rgba(168, 85, 247, 0.28)', 'rgba(216, 180, 254, 0.88)', 1.2);
-    fillWorldRect(21.55, -1.0, 22.45, 1.2, 'rgba(148, 163, 184, 0.32)', 'rgba(192, 132, 252, 0.65)', 0.9);
-    const mriCenter = projectWorldToMinimap(22.0, -2.2, CANVAS_W, CANVAS_H, CANVAS_PAD);
-    ctx.beginPath();
-    ctx.arc(mriCenter.px, mriCenter.py, 3.0, 0, Math.PI * 2);
-    ctx.fillStyle = '#c084fc';
-    ctx.fill();
+      // Etiquetas de zonas TC
+      ctx.font = '700 8px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      const lblTC = projectWorldToMinimap(-1.9, -6.5, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
+      const lblCon = projectWorldToMinimap(7.7, -6.5, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
+      ctx.fillStyle = 'rgba(125, 211, 252, 0.82)';
+      ctx.fillText('SALA TC / RECEPCIÓN', lblTC.px, lblTC.py + 1);
+      ctx.fillStyle = 'rgba(110, 231, 183, 0.82)';
+      ctx.fillText('CONSOLA TC', lblCon.px, lblCon.py + 1);
+
+      // Tomógrafo TC + camilla
+      fillWorldRect(-2.95, -3.15, -0.05, -1.85, 'rgba(56, 189, 248, 0.28)', 'rgba(125, 211, 252, 0.88)', 1.2, bounds);
+      fillWorldRect(-1.95, -1.85, -1.05, 0.3, 'rgba(148, 163, 184, 0.32)', 'rgba(148, 163, 184, 0.65)', 0.9, bounds);
+      const ctCenter = projectWorldToMinimap(-1.5, -2.5, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
+      ctx.beginPath();
+      ctx.arc(ctCenter.px, ctCenter.py, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = snap?.xrayActive ? '#ef4444' : '#0284c7';
+      ctx.fill();
+    }
 
     // 7. Línea guía direccional desde jugador hacia estación objetivo
-    const pProj = projectWorldToMinimap(playerPos.x ?? 0, playerPos.z ?? 0, CANVAS_W, CANVAS_H, CANVAS_PAD);
+    const pProj = projectWorldToMinimap(playerPos.x ?? 0, playerPos.z ?? 0, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
     if (activeStation) {
-      const tProj = projectWorldToMinimap(activeStation.x, activeStation.z, CANVAS_W, CANVAS_H, CANVAS_PAD);
+      const tProj = projectWorldToMinimap(activeStation.x, activeStation.z, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
       ctx.save();
-      ctx.strokeStyle = activeStation.wing === 'rm'
+      ctx.strokeStyle = isRM
         ? 'rgba(232, 121, 249, 0.72)'
         : 'rgba(56, 189, 248, 0.75)';
       ctx.lineWidth = 1.4;
@@ -300,16 +301,16 @@ export function createMinimapPlugin() {
       ctx.restore();
     }
 
-    // 8. Todas las estaciones (resaltando el objetivo activo con anillo pulsante)
+    // 8. Estaciones del mundo activo (resaltando el objetivo activo con anillo pulsante)
     for (const st of stations) {
-      const sProj = projectWorldToMinimap(st.x, st.z, CANVAS_W, CANVAS_H, CANVAS_PAD);
+      const sProj = projectWorldToMinimap(st.x, st.z, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
       const isTarget = activeStation && st.id === activeStation.id;
 
       if (isTarget) {
         const pulse = (Math.sin(animTime * 4.2) + 1) * 0.5;
         ctx.beginPath();
         ctx.arc(sProj.px, sProj.py, 5.2 + pulse * 4.5, 0, Math.PI * 2);
-        ctx.strokeStyle = st.wing === 'rm'
+        ctx.strokeStyle = isRM
           ? `rgba(232, 121, 249, ${0.85 - pulse * 0.55})`
           : `rgba(56, 189, 248, ${0.88 - pulse * 0.55})`;
         ctx.lineWidth = 1.6;
@@ -317,7 +318,7 @@ export function createMinimapPlugin() {
       }
 
       ctx.beginPath();
-      ctx.arc(sProj.px, sProj.py, isTarget ? 4.0 : 3.0, 0, Math.PI * 2);
+      ctx.arc(sProj.px, sProj.py, isTarget ? 4.2 : 3.1, 0, Math.PI * 2);
       ctx.fillStyle = st.color;
       ctx.fill();
       ctx.strokeStyle = isTarget ? '#ffffff' : 'rgba(15, 23, 42, 0.9)';
@@ -344,7 +345,7 @@ export function createMinimapPlugin() {
 
     // Punto del jugador
     ctx.beginPath();
-    ctx.arc(pProj.px, pProj.py, 3.8, 0, Math.PI * 2);
+    ctx.arc(pProj.px, pProj.py, 4.0, 0, Math.PI * 2);
     ctx.fillStyle = '#38bdf8';
     ctx.fill();
     ctx.strokeStyle = '#ffffff';
@@ -366,8 +367,7 @@ export function createMinimapPlugin() {
       }
     }
     if (wingTagEl) {
-      const isRM = snap?.activeWing === 'rm';
-      wingTagEl.textContent = isRM ? 'ALA RM' : 'ALA TC';
+      wingTagEl.textContent = isRM ? 'MUNDO RM' : 'MUNDO TC';
       wingTagEl.classList.toggle('is-rm', isRM);
     }
   }
@@ -378,11 +378,13 @@ export function createMinimapPlugin() {
     if (!rect.width || !rect.height) return null;
     const mx = ((clientX - rect.left) / rect.width) * CANVAS_W;
     const my = ((clientY - rect.top) / rect.height) * CANVAS_H;
+    const snap = api?.getSnapshot?.() || lastSnapshot;
+    const bounds = getActiveWorldBounds(snap);
 
     let best = null;
     let bestDist = 16; // radio táctil generoso en px lógicos
     for (const st of cachedStations) {
-      const p = projectWorldToMinimap(st.x, st.z, CANVAS_W, CANVAS_H, CANVAS_PAD);
+      const p = projectWorldToMinimap(st.x, st.z, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
       const d = Math.hypot(mx - p.px, my - p.py);
       if (d <= bestDist) {
         bestDist = d;
@@ -398,12 +400,8 @@ export function createMinimapPlugin() {
     const snap = api.getSnapshot?.() || lastSnapshot;
     api.audio?.play?.('click');
 
-    if (snap?.activeWing && st.wing && st.wing !== snap.activeWing) {
-      api.teleportWing?.(st.wing);
-      return;
-    }
-
-    const playerPos = snap?.playerPos || { x: 0, z: 7.2 };
+    const fallbackPos = snap?.activeWing === 'rm' ? { x: 14.2, z: 5.8 } : { x: 0, z: 7.2 };
+    const playerPos = snap?.playerPos || fallbackPos;
     const playerYaw = Number.isFinite(snap?.playerYaw) ? snap.playerYaw : 0;
     const info = computeWaypointInfo(playerPos, playerYaw, st);
     const { arrow, dirText } = getCompassFromWaypoint(info);
@@ -417,8 +415,8 @@ export function createMinimapPlugin() {
     const st = findStationAtClientPoint(e.clientX, e.clientY);
     canvas.style.cursor = st ? 'pointer' : 'default';
     canvas.title = st
-      ? `${shortStationLabel(st)} — clic para ubicar o cambiar de ala`
-      : 'Clic en una estación para guía o cambio de ala';
+      ? `${shortStationLabel(st)} — clic para ubicar en el mapa`
+      : 'Clic en una estación para guía direccional';
   }
 
   return {

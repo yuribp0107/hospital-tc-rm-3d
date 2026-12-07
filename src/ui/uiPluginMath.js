@@ -7,6 +7,21 @@ export const HOSPITAL_BOUNDS = Object.freeze({
   maxZ: 9,
 });
 
+export const WORLD_BOUNDS = Object.freeze({
+  tc: Object.freeze({
+    minX: -8,
+    maxX: 11.25,
+    minZ: -7,
+    maxZ: 9,
+  }),
+  rm: Object.freeze({
+    minX: 11.25,
+    maxX: 26.5,
+    minZ: -7,
+    maxZ: 9,
+  }),
+});
+
 const CT_ACCESSORY_SHORT = Object.freeze({
   none: 'Ninguno',
   headrest: 'Cabezal',
@@ -59,16 +74,20 @@ function formatMRIPosture(entry, posture, arms) {
  * Proyecta coordenadas del mundo 3D (x, z) acotadas a HOSPITAL_BOUNDS
  * sobre coordenadas de píxeles del lienzo del minimapa.
  */
-export function projectWorldToMinimap(x, z, width, height, padding = 10) {
+export function projectWorldToMinimap(x, z, width, height, padding = 10, bounds = HOSPITAL_BOUNDS) {
+  const activeBounds = bounds && Number.isFinite(bounds.minX) && Number.isFinite(bounds.maxX)
+    && Number.isFinite(bounds.minZ) && Number.isFinite(bounds.maxZ)
+    ? bounds
+    : HOSPITAL_BOUNDS;
   const wx = toFinite(x, 0);
   const wz = toFinite(z, 0);
-  const clampedX = clamp(wx, HOSPITAL_BOUNDS.minX, HOSPITAL_BOUNDS.maxX);
-  const clampedZ = clamp(wz, HOSPITAL_BOUNDS.minZ, HOSPITAL_BOUNDS.maxZ);
+  const clampedX = clamp(wx, activeBounds.minX, activeBounds.maxX);
+  const clampedZ = clamp(wz, activeBounds.minZ, activeBounds.maxZ);
 
-  const spanX = HOSPITAL_BOUNDS.maxX - HOSPITAL_BOUNDS.minX;
-  const spanZ = HOSPITAL_BOUNDS.maxZ - HOSPITAL_BOUNDS.minZ;
-  const normX = spanX > 0 ? (clampedX - HOSPITAL_BOUNDS.minX) / spanX : 0;
-  const normZ = spanZ > 0 ? (clampedZ - HOSPITAL_BOUNDS.minZ) / spanZ : 0;
+  const spanX = activeBounds.maxX - activeBounds.minX;
+  const spanZ = activeBounds.maxZ - activeBounds.minZ;
+  const normX = spanX > 0 ? (clampedX - activeBounds.minX) / spanX : 0;
+  const normZ = spanZ > 0 ? (clampedZ - activeBounds.minZ) / spanZ : 0;
 
   const w = Math.max(0, toFinite(width, 0));
   const h = Math.max(0, toFinite(height, 0));

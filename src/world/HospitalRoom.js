@@ -94,6 +94,34 @@ export class HospitalRoom {
     this.objects = [];
     this.colliders = [];
     this.stations = []; // { id, label, pos:Vector3, radius, ring, disc, beacon }
+    this.activeWorld = 'tc';
+    this.mriActiveStep = 1;
+    this._buildTarget = null;
+    this._worlds = {
+      tc: {
+        id: 'tc',
+        built: false,
+        root: new THREE.Group(),
+        objects: [],
+        colliders: [],
+        stations: [],
+        ceilingDiffMat: null,
+        fills: [],
+      },
+      rm: {
+        id: 'rm',
+        built: false,
+        root: new THREE.Group(),
+        objects: [],
+        colliders: [],
+        stations: [],
+        ceilingDiffMat: null,
+        fills: [],
+      },
+    };
+    this._worlds.tc.root.name = 'world-tc';
+    this._worlds.rm.root.name = 'world-rm';
+
     this.scanner = new CTScanner();
     this.patient = new VoxelPatient();
     this.scanner.tableTop.add(this.patient.group);
@@ -118,7 +146,7 @@ export class HospitalRoom {
     this.spawnPoint = new THREE.Vector3(0, 0.05, 7.2);
     this.spawnYaw = 0; // mirando hacia -Z (mostrador y sala TC)
 
-    // Puerta corrediza plomada automática (X=4.2, Z=3.3; abre hacia -Z para dejar libre el corredor sur hacia RM)
+    // Puerta corrediza plomada automática (X=4.2, Z=3.3; abre hacia -Z)
     this.doorGroup = null;
     this.doorCollider = null;
     this.doorSensorLedMat = null;
@@ -168,18 +196,27 @@ export class HospitalRoom {
   }
 
   _add(obj) {
-    this.ctx.scene.add(obj);
-    this.objects.push(obj);
+    if (this._buildTarget) {
+      this._buildTarget.root.add(obj);
+      this._buildTarget.objects.push(obj);
+    } else {
+      this.ctx.scene.add(obj);
+      this.objects.push(obj);
+    }
     return obj;
   }
 
   _solid(obj) {
     const c = this.ctx.physics.addBox(obj, { type: 'solid' });
-    this.colliders.push(c);
+    if (this._buildTarget) {
+      this._buildTarget.colliders.push(c);
+    } else {
+      this.colliders.push(c);
+    }
     return c;
   }
 
-  _makeFloorTexture() {
+  _makeFloorTexture(repeatX = 17.25, repeatZ = 8) {
     const c = document.createElement('canvas');
     c.width = 512;
     c.height = 512;
@@ -223,13 +260,31 @@ export class HospitalRoom {
 
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(17.25, 8);
+    tex.repeat.set(repeatX, repeatZ);
     tex.anisotropy = 4;
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
 
-  _buildFloorGuideLines() {
+  _addFloorChevron(group, x, z, rotY, colorHex) {
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0.22);
+    shape.lineTo(0.20, -0.14);
+    shape.lineTo(0.08, -0.14);
+    shape.lineTo(0, 0.02);
+    shape.lineTo(-0.08, -0.14);
+    shape.lineTo(-0.20, -0.14);
+    shape.closePath();
+    const geo = new THREE.ShapeGeometry(shape);
+    const mat = new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide });
+    const m = new THREE.Mesh(geo, mat);
+    m.rotation.x = -Math.PI / 2;
+    m.rotation.z = rotY;
+    m.position.set(x, 0.014, z);
+    group.add(m);
+  }
+
+  _buildTCFloorGuideLines() {
     const group = new THREE.Group();
 
     const addStrip = (x, z, sx, sz, colorHex, y = 0.008) => {
@@ -262,49 +317,48 @@ export class HospitalRoom {
     addStrip(4.2, 3.3, 6.5, 0.20, green, 0.009); // de X=0.95 hasta X=7.45 cruzando la puerta en X=4.2
     addStrip(7.4, 0.55, 0.20, 5.7, green, 0.009); // de Z=3.3 hasta consola Z=-2.3
 
-    // Línea guía violeta/magenta: Recepción (X=0.1, Z=6.3) -> Corredor Sur -> Zona III (mri-console) -> Zona IV (mri-gantry)
-    const mriPink = 0xd946ef;
-    const mriViolet = 0xa855f7;
-    addStrip(7.15, 6.3, 14.3, 0.20, mriPink, 0.0095); // X=0.0 hasta X=14.3 cruzando X=4.2 y X=11.25
-    addStrip(14.2, 2.05, 0.20, 8.7, mriPink, 0.0095); // Z=6.3 norte hacia mri-console (14.2, -2.2)
-    addStrip(16.8, 3.3, 5.4, 0.20, mriViolet, 0.0095); // X=14.2 hasta X=19.5 cruzando puerta RF (X=17.2)
-    addStrip(19.4, 1.25, 0.20, 4.3, mriViolet, 0.0095); // Z=3.3 norte hacia mri-gantry (19.4, -0.8)
-
-    // Flechas direccionales en el piso (visual-only)
-    const addChevron = (x, z, rotY, colorHex) => {
-      const shape = new THREE.Shape();
-      shape.moveTo(0, 0.22);
-      shape.lineTo(0.20, -0.14);
-      shape.lineTo(0.08, -0.14);
-      shape.lineTo(0, 0.02);
-      shape.lineTo(-0.08, -0.14);
-      shape.lineTo(-0.20, -0.14);
-      shape.closePath();
-      const geo = new THREE.ShapeGeometry(shape);
-      const mat = new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide });
-      const m = new THREE.Mesh(geo, mat);
-      m.rotation.x = -Math.PI / 2;
-      m.rotation.z = rotY;
-      m.position.set(x, 0.014, z);
-      group.add(m);
-    };
-
-    addChevron(0.95, 1.6, 0, 0xf59e0b);
-    addChevron(2.6, 3.3, -Math.PI / 2, green);
-    addChevron(5.8, 3.3, -Math.PI / 2, green);
-    addChevron(7.4, 0.9, 0, green);
-    // Flechas hacia Ala RM 3.0T
-    addChevron(5.5, 6.3, -Math.PI / 2, mriPink);
-    addChevron(10.2, 6.3, -Math.PI / 2, mriPink);
-    addChevron(14.2, 1.1, 0, mriPink);
-    addChevron(16.0, 3.3, -Math.PI / 2, mriViolet);
-    addChevron(19.4, 1.4, 0, mriViolet);
+    this._addFloorChevron(group, 0.95, 1.6, 0, 0xf59e0b);
+    this._addFloorChevron(group, 2.6, 3.3, -Math.PI / 2, green);
+    this._addFloorChevron(group, 5.8, 3.3, -Math.PI / 2, green);
+    this._addFloorChevron(group, 7.4, 0.9, 0, green);
 
     this._add(group);
   }
 
-  _buildCeilingLights() {
-    // Barras LED cálidas altas en y=4.15 (solo visuales, SIN collider para que la cámara orbital gire libremente)
+  _buildRMFloorGuideLines() {
+    const group = new THREE.Group();
+
+    const addStrip = (x, z, sx, sz, colorHex, y = 0.0095) => {
+      const mat = new THREE.MeshStandardMaterial({
+        color: colorHex,
+        emissive: colorHex,
+        emissiveIntensity: 0.18,
+        roughness: 0.35,
+        metalness: 0.05,
+      });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, 0.008, sz), mat);
+      mesh.position.set(x, y, z);
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    };
+
+    const mriPink = 0xd946ef;
+    const mriViolet = 0xa855f7;
+    // Entrada RM (14.0, 5.0) -> Consola Zona III (14.2, -2.2) -> Puerta RF (17.2, 3.3) -> Imán Zona IV (19.4, -0.8)
+    addStrip(14.2, 1.4, 0.20, 7.4, mriPink);
+    addStrip(16.8, 3.3, 5.4, 0.20, mriViolet);
+    addStrip(19.4, 1.25, 0.20, 4.3, mriViolet);
+    // Ramal Filtro Metales / Vestuario RM (12.6, 5.2)
+    addStrip(13.3, 5.2, 1.6, 0.14, 0x818cf8);
+
+    this._addFloorChevron(group, 14.2, 1.1, 0, mriPink);
+    this._addFloorChevron(group, 16.0, 3.3, -Math.PI / 2, mriViolet);
+    this._addFloorChevron(group, 19.4, 1.4, 0, mriViolet);
+
+    this._add(group);
+  }
+
+  _buildCeilingLightRig(bars, fillsSpec) {
     const group = new THREE.Group();
     const frameMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.65, roughness: 0.3 });
     const diffMat = new THREE.MeshStandardMaterial({
@@ -313,27 +367,6 @@ export class HospitalRoom {
       emissiveIntensity: 1.2,
       roughness: 0.2,
     });
-    this._lights.ceilingDiffMat = diffMat;
-
-    const bars = [
-      // Sala TC
-      { pos: [-1.5, 4.15, -4.6], size: [3.6, 0.08, 0.42] },
-      { pos: [-1.5, 4.15, -1.2], size: [3.6, 0.08, 0.42] },
-      { pos: [-1.5, 4.15, 2.0], size: [3.4, 0.08, 0.42] },
-      // Recepción
-      { pos: [-2.6, 4.15, 6.2], size: [3.0, 0.08, 0.38] },
-      { pos: [1.6, 4.15, 6.2], size: [2.4, 0.08, 0.38] },
-      // Sala de Consola TC
-      { pos: [7.7, 4.15, -2.5], size: [0.42, 0.08, 3.4] },
-      { pos: [7.7, 4.15, 3.3], size: [0.42, 0.08, 2.8] },
-      // Zona III — Consola RM 3.0T
-      { pos: [14.2, 4.15, -2.2], size: [0.42, 0.08, 3.4] },
-      { pos: [14.2, 4.15, 4.5], size: [0.42, 0.08, 3.2] },
-      // Zona IV — Sala del Imán RM 3.0T
-      { pos: [22.0, 4.15, -4.6], size: [3.8, 0.08, 0.42] },
-      { pos: [22.0, 4.15, 0.6], size: [3.8, 0.08, 0.42] },
-      { pos: [22.0, 4.15, 5.2], size: [3.4, 0.08, 0.42] },
-    ];
 
     for (const b of bars) {
       const [sx, sy, sz] = b.size;
@@ -346,24 +379,56 @@ export class HospitalRoom {
       group.add(panel);
     }
 
-    // Luces puntuales cálidas/clínicas suaves para realzar materiales PBR
-    const ctFill = new THREE.PointLight(0xfff7ed, 0.65, 16, 1.6);
-    ctFill.position.set(-1.5, 3.85, -1.5);
-    const consoleFill = new THREE.PointLight(0xf0f9ff, 0.55, 14, 1.6);
-    consoleFill.position.set(7.5, 3.85, -2.0);
-    const mriConFill = new THREE.PointLight(0xf5f3ff, 0.60, 15, 1.5);
-    mriConFill.position.set(14.2, 3.85, -1.5);
-    const mriZoneFill = new THREE.PointLight(0xede9fe, 0.72, 18, 1.5);
-    mriZoneFill.position.set(22.0, 3.85, -1.2);
-    group.add(ctFill, consoleFill, mriConFill, mriZoneFill);
-    this._lights.fills = [
-      { light: ctFill, baseIntensity: 0.65 },
-      { light: consoleFill, baseIntensity: 0.55 },
-      { light: mriConFill, baseIntensity: 0.60 },
-      { light: mriZoneFill, baseIntensity: 0.72 },
-    ];
+    const fills = [];
+    for (const f of fillsSpec) {
+      const pt = new THREE.PointLight(f.color, f.baseIntensity, f.dist, f.decay);
+      pt.position.set(f.pos[0], f.pos[1], f.pos[2]);
+      group.add(pt);
+      fills.push({ light: pt, baseIntensity: f.baseIntensity });
+    }
 
     this._add(group);
+    if (this._buildTarget) {
+      this._buildTarget.ceilingDiffMat = diffMat;
+      this._buildTarget.fills = fills;
+    } else {
+      this._lights.ceilingDiffMat = diffMat;
+      this._lights.fills = fills;
+    }
+  }
+
+  _buildTCCeilingLights() {
+    this._buildCeilingLightRig(
+      [
+        { pos: [-1.5, 4.15, -4.6], size: [3.6, 0.08, 0.42] },
+        { pos: [-1.5, 4.15, -1.2], size: [3.6, 0.08, 0.42] },
+        { pos: [-1.5, 4.15, 2.0], size: [3.4, 0.08, 0.42] },
+        { pos: [-2.6, 4.15, 6.2], size: [3.0, 0.08, 0.38] },
+        { pos: [1.6, 4.15, 6.2], size: [2.4, 0.08, 0.38] },
+        { pos: [7.7, 4.15, -2.5], size: [0.42, 0.08, 3.4] },
+        { pos: [7.7, 4.15, 3.3], size: [0.42, 0.08, 2.8] },
+      ],
+      [
+        { color: 0xfff7ed, baseIntensity: 0.65, dist: 16, decay: 1.6, pos: [-1.5, 3.85, -1.5] },
+        { color: 0xf0f9ff, baseIntensity: 0.55, dist: 14, decay: 1.6, pos: [7.5, 3.85, -2.0] },
+      ]
+    );
+  }
+
+  _buildRMCeilingLights() {
+    this._buildCeilingLightRig(
+      [
+        { pos: [14.2, 4.15, -2.2], size: [0.42, 0.08, 3.4] },
+        { pos: [14.2, 4.15, 4.5], size: [0.42, 0.08, 3.2] },
+        { pos: [22.0, 4.15, -4.6], size: [3.8, 0.08, 0.42] },
+        { pos: [22.0, 4.15, 0.6], size: [3.8, 0.08, 0.42] },
+        { pos: [22.0, 4.15, 5.2], size: [3.4, 0.08, 0.42] },
+      ],
+      [
+        { color: 0xf5f3ff, baseIntensity: 0.60, dist: 15, decay: 1.5, pos: [14.2, 3.85, -1.5] },
+        { color: 0xede9fe, baseIntensity: 0.72, dist: 18, decay: 1.5, pos: [22.0, 3.85, -1.2] },
+      ]
+    );
   }
 
   _makeLightboxTexture() {
@@ -2809,30 +2874,291 @@ export class HospitalRoom {
     this._buildMRIZoneIVAccessories();
   }
 
-  getWingTeleportPoint(wing) {
-    const key = String(wing || 'tc').toLowerCase();
+  _buildRMWardrobeLocker() {
+    // Casillero de filtro de metales / vestuario Zona III RM contra el muro oeste (X=11.67, Z=5.2)
+    const locker = new THREE.Group();
+    locker.position.set(11.67, 0, 5.2);
+
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x312e81, roughness: 0.42, metalness: 0.25 });
+    const doorMat = new THREE.MeshStandardMaterial({ color: 0x4f46e5, roughness: 0.36, metalness: 0.2 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.32 });
+    const handleMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.22, metalness: 0.65 });
+
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.68, 2.08, 1.82), bodyMat);
+    body.position.y = 1.04;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    locker.add(body);
+
+    const crown = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.08, 1.86), trimMat);
+    crown.position.y = 2.12;
+    locker.add(crown);
+
+    [-0.44, 0.44].forEach((dz) => {
+      const door = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.88, 0.80), doorMat);
+      door.position.set(0.355, 1.02, dz);
+      const handle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.34, 0.04), handleMat);
+      handle.position.set(0.39, 1.08, dz > 0 ? dz - 0.28 : dz + 0.28);
+      locker.add(door, handle);
+    });
+
+    const sign = makeSign('🧲 VESTUARIO · FILTRO METALES\nSIN FERROMAGNÉTICOS (ZONA III)', {
+      position: [0.38, 2.48, 0],
+      bg: '#1e1b4b',
+      fg: '#fde047',
+      width: 1.82,
+      height: 0.44,
+    });
+    sign.rotation.y = Math.PI / 2;
+    locker.add(sign);
+
+    this._add(locker);
+    this._solid({ center: [11.67, 1.1, 5.2], size: [0.74, 2.2, 1.86] });
+  }
+
+  getWorldSpawnPoint(worldId) {
+    const key = String(worldId || 'tc').toLowerCase();
     if (key === 'rm' || key === 'mri') {
-      return { pos: new THREE.Vector3(13.8, 0.05, 4.8), yaw: 0 };
+      return { pos: new THREE.Vector3(14.2, 0.05, 5.8), yaw: 0 };
     }
     return { pos: this.spawnPoint.clone(), yaw: this.spawnYaw };
   }
 
-  async build() {
+  getWingTeleportPoint(wing) {
+    return this.getWorldSpawnPoint(wing);
+  }
+
+  getWorldPreviewOrbit(worldId) {
+    const key = String(worldId || 'tc').toLowerCase();
+    if (key === 'rm' || key === 'mri') {
+      return {
+        center: new THREE.Vector3(18.8, 1.35, 0.2),
+        radius: 12.6,
+        height: 8.2,
+        speed: 0.14,
+        baseAngle: 0.45,
+      };
+    }
+    return {
+      center: new THREE.Vector3(1.5, 1.35, -0.6),
+      radius: 13.4,
+      height: 8.6,
+      speed: 0.14,
+      baseAngle: 0.45,
+    };
+  }
+
+  _buildTCWorld() {
+    const w = this._worlds.tc;
+    if (w.built) return;
+    this._buildTarget = w;
+    try {
+      const wallH = 4.2;
+      const wallCol = 0xdbeafe;
+      const trimCol = 0x0284c7;
+      const addWall = (sx, sy, sz, x, y, z, col = wallCol) => {
+        const m = this._add(makeBlock({ size: [sx, sy, sz], color: col, position: [x, y, z], studs: false }));
+        this._solid(m);
+        return m;
+      };
+
+      // Suelo aislado Mundo TC (X: -8..+11.25 -> ancho 19.25, centro 1.625; Z: -7..+9 -> prof 16, centro 1)
+      const floorMat = new THREE.MeshStandardMaterial({
+        map: this._makeFloorTexture(14, 14),
+        roughness: 0.28,
+        metalness: 0.06,
+      });
+      const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(19.25, 0.5, 16), floorMat);
+      floorMesh.position.set(1.625, -0.25, 1);
+      floorMesh.receiveShadow = true;
+      this._add(floorMesh);
+      this._solid(floorMesh);
+
+      // Líneas guía en el piso (Recepción -> Sala TC -> Consola TC)
+      this._buildTCFloorGuideLines();
+
+      // Franja amarilla de seguridad + tapete antiestático alrededor del escáner TC
+      this._add(makeBlock({ size: [5.6, 0.014, 5.4], color: 0xfacc15, position: [-1.5, 0.011, -1.6], studs: false }));
+      this._add(makeBlock({ size: [5.2, 0.016, 5.0], color: 0x334155, position: [-1.5, 0.014, -1.6], studs: false }));
+
+      // Paredes perimetrales cerradas Mundo TC (sin techo sólido para no bloquear cámara orbital)
+      addWall(20.2, wallH, 0.5, 1.6, wallH / 2, -7.25);   // Norte (-Z)
+      addWall(20.2, wallH, 0.5, 1.6, wallH / 2, 9.25);    // Sur (+Z)
+      addWall(0.5, wallH, 16.5, -8.25, wallH / 2, 1);     // Oeste (-X)
+      addWall(0.45, wallH, 16.5, 11.475, wallH / 2, 1);   // Este cerrado (+X = 11.25)
+
+      // Zócalo hospitalario perimetral + guardacamillas TC
+      this._add(makeBlock({ size: [19.25, 0.24, 0.08], color: trimCol, position: [1.625, 0.12, -6.96], studs: false }));
+      this._add(makeBlock({ size: [19.25, 0.24, 0.08], color: trimCol, position: [1.625, 0.12, 8.96], studs: false }));
+      this._add(makeBlock({ size: [0.08, 0.24, 16], color: trimCol, position: [-7.96, 0.12, 1], studs: false }));
+      this._add(makeBlock({ size: [0.08, 0.24, 16], color: trimCol, position: [11.21, 0.12, 1], studs: false }));
+      this._add(makeBlock({ size: [19.0, 0.12, 0.06], color: 0x93c5fd, position: [1.5, 1.05, -6.97], studs: false }));
+      this._add(makeBlock({ size: [0.06, 0.12, 16], color: 0x93c5fd, position: [-7.97, 1.05, 1], studs: false }));
+
+      // Barras LED cálidas Mundo TC
+      this._buildTCCeilingLights();
+
+      // Muro divisor Sala TC / Consola TC (X = 4.2) con vidrio plomado y puerta TC (Z=2.0..4.6); sur sólido (Z=4.6..9.0)
+      addWall(0.35, 1.15, 9.0, 4.2, 0.575, -2.5, 0xe2e8f0);
+      addWall(0.35, 1.1, 9.0, 4.2, 3.65, -2.5, 0xe2e8f0);
+      addWall(0.35, 2.0, 1.2, 4.2, 2.1, -6.4, 0xe2e8f0);
+      addWall(0.35, 2.0, 1.2, 4.2, 2.1, 1.4, 0xe2e8f0);
+
+      const leadGlass = new THREE.Mesh(
+        new THREE.BoxGeometry(0.12, 2.0, 6.6),
+        new THREE.MeshStandardMaterial({
+          color: 0xfde68a,
+          transparent: true,
+          opacity: 0.22,
+          roughness: 0.12,
+          metalness: 0.12,
+        })
+      );
+      leadGlass.position.set(4.2, 2.1, -2.5);
+      this._add(leadGlass);
+      this._solid(leadGlass);
+
+      this._add(makeBlock({ size: [0.40, 0.08, 6.68], color: 0x334155, position: [4.2, 1.15, -2.5], studs: false }));
+      this._add(makeBlock({ size: [0.40, 0.08, 6.68], color: 0x334155, position: [4.2, 3.10, -2.5], studs: false }));
+
+      // Dintel sobre puerta automática TC (Z: +2.0..+4.6) y muro sur sólido (Z: +4.6..+9.0)
+      addWall(0.35, 1.1, 2.6, 4.2, 3.65, 3.3, 0xe2e8f0);
+      addWall(0.35, wallH, 4.4, 4.2, wallH / 2, 6.8, 0xe2e8f0);
+
+      // Cartel en muro este cerrado de Consola TC indicando retorno al Servicio de Imagenología
+      const tcExitSign = makeSign('🏥 SERVICIO DE IMAGENOLOGÍA\nUse "🏥 Servicio" para cambiar de modalidad', {
+        position: [11.20, 2.85, 3.3],
+        bg: '#0f172a',
+        fg: '#38bdf8',
+        width: 3.3,
+        height: 0.62,
+      });
+      tcExitSign.rotation.y = -Math.PI / 2;
+      this._add(tcExitSign);
+
+      // Puerta corrediza plomada automática + letrero luminoso RAYOS X + baliza
+      this._buildSlidingDoor();
+
+      // Carteles principales Mundo TC
+      this._add(makeSign('🏥 UNIDAD DE TOMOGRAFÍA COMPUTADA (TC)', { position: [-1.5, 3.45, -6.92], bg: '#0f172a', fg: '#38bdf8', width: 6.4, height: 0.82 }));
+      this._add(makeSign('☢️ ZONA CONTROLADA', { position: [-5.8, 2.65, -6.92], bg: '#facc15', fg: '#0f172a', width: 2.8, height: 0.60 }));
+      this._add(makeSign('🖥️ SALA DE CONSOLA TC', { position: [7.6, 3.45, -6.92], bg: '#0f172a', fg: '#34d399', width: 4.2, height: 0.78 }));
+
+      // Negatoscopio y Perchero plomado
+      this._buildNegatoscopio();
+      this._buildLeadApronRack();
+
+      // Tomógrafo + Paciente en (-1.5, 0, -2.5)
+      this.scanner.group.position.set(-1.5, 0, -2.5);
+      this._add(this.scanner.group);
+      this._solid({ center: [-1.5, 1.3, -2.5], size: [2.9, 2.6, 1.25] });
+      this._solid({ center: [-1.5, 0.65, -0.8], size: [0.85, 1.3, 2.2] });
+
+      // Inyector Dual de Contraste IV en (X=-3.6, Z=-1.6)
+      this._buildContrastInjector();
+
+      // Zona Recepción + Vestuario + Consola TC
+      this._buildReceptionArea();
+      this._buildWardrobeLocker();
+      this._buildConsoleArea();
+
+      // 4 Estaciones interactivas del Mundo TC
+      this._createStation('order', '📋 Revisar Orden Médica', new THREE.Vector3(-3.2, 0.03, 4.3), 1.45, 0x38bdf8);
+      this._createStation('gantry', '🎯 Posicionar Paciente en TC', new THREE.Vector3(0.95, 0.03, -1.35), 1.55, 0xfacc15);
+      this._createStation('console', '⚡ Consola de Adquisición TC', new THREE.Vector3(7.4, 0.03, -2.5), 1.55, 0x34d399);
+      this._createStation('wardrobe', '🥼 Cambiar Bata de Tecnólogo', new THREE.Vector3(-6.1, 0.03, 5.2), 1.3, 0x818cf8);
+
+      w.built = true;
+    } finally {
+      this._buildTarget = null;
+    }
+  }
+
+  _buildRMWorld() {
+    const w = this._worlds.rm;
+    if (w.built) return;
+    this._buildTarget = w;
+    try {
+      const wallH = 4.2;
+      const wallCol = 0xe0e7ff;
+      const addWall = (sx, sy, sz, x, y, z, col = wallCol) => {
+        const m = this._add(makeBlock({ size: [sx, sy, sz], color: col, position: [x, y, z], studs: false }));
+        this._solid(m);
+        return m;
+      };
+
+      // Suelo aislado Mundo RM 3.0T (X: 11.25..26.5 -> ancho 15.25, centro 18.875; Z: -7..+9 -> prof 16, centro 1)
+      const floorMat = new THREE.MeshStandardMaterial({
+        map: this._makeFloorTexture(11, 14),
+        roughness: 0.28,
+        metalness: 0.06,
+      });
+      const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(15.25, 0.5, 16), floorMat);
+      floorMesh.position.set(18.875, -0.25, 1);
+      floorMesh.receiveShadow = true;
+      this._add(floorMesh);
+      this._solid(floorMesh);
+
+      // Líneas guía en piso del Mundo RM 3.0T
+      this._buildRMFloorGuideLines();
+
+      // Paredes perimetrales cerradas del Mundo RM 3.0T (X: 11.25..26.5)
+      addWall(16.2, wallH, 0.5, 18.9, wallH / 2, -7.25, wallCol);  // Norte (-Z)
+      addWall(16.2, wallH, 0.5, 18.9, wallH / 2, 9.25, wallCol);   // Sur (+Z)
+      addWall(0.45, wallH, 16.5, 11.025, wallH / 2, 1, wallCol);   // Oeste cerrado (cara interior en X=11.25)
+      addWall(0.5, wallH, 16.5, 26.75, wallH / 2, 1, wallCol);     // Este (+X)
+
+      // Zócalos perimetrales violetas RM 3.0T
+      this._add(makeBlock({ size: [15.25, 0.24, 0.08], color: 0x7c3aed, position: [18.875, 0.12, -6.96], studs: false }));
+      this._add(makeBlock({ size: [15.25, 0.24, 0.08], color: 0x7c3aed, position: [18.875, 0.12, 8.96], studs: false }));
+      this._add(makeBlock({ size: [0.08, 0.24, 16], color: 0x7c3aed, position: [11.29, 0.12, 1], studs: false }));
+      this._add(makeBlock({ size: [0.08, 0.24, 16], color: 0x7c3aed, position: [26.46, 0.12, 1], studs: false }));
+
+      // Barras LED cálidas Mundo RM
+      this._buildRMCeilingLights();
+
+      // Cartel de retorno al Servicio de Imagenología en muro oeste cerrado (X=11.30)
+      const rmExitSign = makeSign('🏥 SERVICIO DE IMAGENOLOGÍA\nUse "🏥 Servicio" para volver / TC', {
+        position: [11.30, 2.95, 1.5],
+        bg: '#1e1b4b',
+        fg: '#f472b6',
+        width: 3.3,
+        height: 0.62,
+      });
+      rmExitSign.rotation.y = Math.PI / 2;
+      this._add(rmExitSign);
+
+      // Ala RM 3.0T (Zonas III y IV, Consola, Puerta Faraday RF, Imán 3.0T, Accesorios) + Vestuario / Filtro Metales
+      this._buildMRIWing(wallH);
+      this._buildRMWardrobeLocker();
+
+      // 3 Estaciones interactivas del Mundo RM 3.0T
+      this._createStation('mri-gantry', '🧲 Paso 1: Posicionar Paciente y Bobinas RM (PosiCoil 3D)', new THREE.Vector3(19.4, 0.03, -0.8), 1.6, 0xa855f7);
+      this._createStation('mri-console', '🧠 Paso 2: Consola Planificador RM 3.0T', new THREE.Vector3(14.2, 0.03, -2.2), 1.6, 0xec4899);
+      this._createStation('mri-wardrobe', '🥼 Filtro Metales / Bata RM', new THREE.Vector3(12.6, 0.03, 5.2), 1.15, 0x818cf8);
+
+      w.built = true;
+    } finally {
+      this._buildTarget = null;
+    }
+  }
+
+  async build(initialWorld = 'tc') {
     const scene = this.ctx.scene;
     scene.background = new THREE.Color(0x0f172a);
     scene.fog = new THREE.Fog(0x0f172a, 40, 92);
 
-    // Iluminación clínica interior con sombras cubriendo Ala TC + Ala RM 3.0T
+    // Iluminación clínica global compartida (reposicionada por mundo en setActiveWorld)
     const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x334155, 1.35);
     const sun = new THREE.DirectionalLight(0xffffff, 1.65);
     sun.position.set(16, 22, 12);
-    sun.target.position.set(9, 0, 1);
+    sun.target.position.set(1.6, 0, 1);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.left = -22;
-    sun.shadow.camera.right = 22;
-    sun.shadow.camera.top = 18;
-    sun.shadow.camera.bottom = -18;
+    sun.shadow.camera.left = -14;
+    sun.shadow.camera.right = 14;
+    sun.shadow.camera.top = 14;
+    sun.shadow.camera.bottom = -14;
     sun.shadow.bias = -0.0005;
     this._add(hemi);
     this._add(sun);
@@ -2840,153 +3166,69 @@ export class HospitalRoom {
     this._lights.hemi = hemi;
     this._lights.sun = sun;
 
-    // Suelo principal pulido expandido (X: -8..+26.5 -> ancho 34.5, centro 9.25; Z: -7..+9 -> prof 16, centro 1)
-    const floorMat = new THREE.MeshStandardMaterial({
-      map: this._makeFloorTexture(),
-      roughness: 0.28,
-      metalness: 0.06,
-    });
-    const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(34.5, 0.5, 16), floorMat);
-    floorMesh.position.set(9.25, -0.25, 1);
-    floorMesh.receiveShadow = true;
-    this._add(floorMesh);
-    this._solid(floorMesh);
+    this._buildTCWorld();
+    this._buildRMWorld();
 
-    // Líneas guía de colores en el piso (Recepción -> Sala TC -> Consola TC y Recepción -> Ala RM 3.0T)
-    this._buildFloorGuideLines();
-
-    // Franja amarilla de seguridad + tapete antiestático alrededor del escáner TC
-    this._add(makeBlock({ size: [5.6, 0.014, 5.4], color: 0xfacc15, position: [-1.5, 0.011, -1.6], studs: false }));
-    this._add(makeBlock({ size: [5.2, 0.016, 5.0], color: 0x334155, position: [-1.5, 0.014, -1.6], studs: false }));
-
-    // Paredes perimetrales (altura 4.2, SIN techo sólido para no bloquear la cámara orbital 3ra persona)
-    const wallH = 4.2;
-    const wallCol = 0xdbeafe;
-    const trimCol = 0x0284c7;
-    const addWall = (sx, sy, sz, x, y, z, col = wallCol) => {
-      const m = this._add(makeBlock({ size: [sx, sy, sz], color: col, position: [x, y, z], studs: false }));
-      this._solid(m);
-      return m;
-    };
-
-    // Norte (-Z), Sur (+Z), Oeste (-X), Este exterior (+X = 26.75)
-    addWall(35.1, wallH, 0.5, 9.25, wallH / 2, -7.25);
-    addWall(35.1, wallH, 0.5, 9.25, wallH / 2, 9.25);
-    addWall(0.5, wallH, 16.5, -8.25, wallH / 2, 1);
-    addWall(0.5, wallH, 16.5, 26.75, wallH / 2, 1, 0xe0e7ff);
-
-    // Zócalo hospitalario perimetral + guardacamillas
-    this._add(makeBlock({ size: [34.5, 0.24, 0.08], color: trimCol, position: [9.25, 0.12, -6.96], studs: false }));
-    this._add(makeBlock({ size: [34.5, 0.24, 0.08], color: trimCol, position: [9.25, 0.12, 8.96], studs: false }));
-    this._add(makeBlock({ size: [0.08, 0.24, 16], color: trimCol, position: [-7.96, 0.12, 1], studs: false }));
-    this._add(makeBlock({ size: [0.08, 0.24, 16], color: 0x7c3aed, position: [26.46, 0.12, 1], studs: false }));
-    this._add(makeBlock({ size: [19.0, 0.12, 0.06], color: 0x93c5fd, position: [1.5, 1.05, -6.97], studs: false }));
-    this._add(makeBlock({ size: [0.06, 0.12, 16], color: 0x93c5fd, position: [-7.97, 1.05, 1], studs: false }));
-
-    // Barras de iluminación LED cálida altas en y=4.15 (visual-only, sin collider)
-    this._buildCeilingLights();
-
-    // Muro divisor entre Sala TC y Sala de Consola TC (X = 4.2) con vidrio plomado, puerta TC (Z=2.0..4.6) y pasillo sur hacia RM (Z=5.0..7.6)
-    addWall(0.35, 1.15, 9.0, 4.2, 0.575, -2.5, 0xe2e8f0); // bajo ventana
-    addWall(0.35, 1.1, 9.0, 4.2, 3.65, -2.5, 0xe2e8f0);   // dintel ventana
-    addWall(0.35, 2.0, 1.2, 4.2, 2.1, -6.4, 0xe2e8f0);    // pilar norte
-    addWall(0.35, 2.0, 1.2, 4.2, 2.1, 1.4, 0xe2e8f0);     // pilar sur
-
-    // Vidrio plomado transparente con marco metálico
-    const leadGlass = new THREE.Mesh(
-      new THREE.BoxGeometry(0.12, 2.0, 6.6),
-      new THREE.MeshStandardMaterial({
-        color: 0xfde68a,
-        transparent: true,
-        opacity: 0.22,
-        roughness: 0.12,
-        metalness: 0.12,
-      })
-    );
-    leadGlass.position.set(4.2, 2.1, -2.5);
-    this._add(leadGlass);
-    this._solid(leadGlass);
-
-    // Marco del vidrio plomado
-    this._add(makeBlock({ size: [0.40, 0.08, 6.68], color: 0x334155, position: [4.2, 1.15, -2.5], studs: false }));
-    this._add(makeBlock({ size: [0.40, 0.08, 6.68], color: 0x334155, position: [4.2, 3.10, -2.5], studs: false }));
-
-    // Dintel sobre puerta automática TC (Z: +2.0..+4.6 -> 2.6m)
-    addWall(0.35, 1.1, 2.6, 4.2, 3.65, 3.3, 0xe2e8f0);
-    // Columna corta entre puerta TC y corredor sur hacia RM (Z: +4.6..+5.0)
-    addWall(0.35, wallH, 0.4, 4.2, wallH / 2, 4.8, 0xe2e8f0);
-    // Pasillo abierto de 2.6m hacia Ala RM en Z: +5.0..+7.6 (sin chocar con banco Z=7.8 ni maceta Z=8.35)
-    addWall(0.35, 1.1, 2.6, 4.2, 3.65, 6.3, 0xe2e8f0);
-    // Tramo sur final Z: +7.6..+9.0
-    addWall(0.35, wallH, 1.4, 4.2, wallH / 2, 8.3, 0xe2e8f0);
-
-    // Muro divisor Ala TC / Ala RM 3.0T en X = 11.25 con vano amplio de 3.0m en Z = +4.8..+7.8
-    addWall(0.45, wallH, 11.8, 11.25, wallH / 2, -1.1, 0xdbeafe); // tramo norte Z=-7.0..+4.8
-    addWall(0.45, 1.1, 3.0, 11.25, 3.65, 6.3, 0xdbeafe);          // dintel portal RM Z=+4.8..+7.8
-    addWall(0.45, wallH, 1.2, 11.25, wallH / 2, 8.4, 0xdbeafe);   // tramo sur Z=+7.8..+9.0
-
-    // Marco violeta y carteles del acceso al Ala RM 3.0T en X=11.25, Z=6.3
-    this._add(makeBlock({ size: [0.52, 3.1, 0.14], color: 0x4f46e5, position: [11.25, 1.55, 4.82], studs: false }));
-    this._add(makeBlock({ size: [0.52, 3.1, 0.14], color: 0x4f46e5, position: [11.25, 1.55, 7.78], studs: false }));
-    const mriPortalSignW = makeSign('➡️ ALA RM 3.0T (ZONAS III-IV)', {
-      position: [10.96, 3.55, 6.3],
-      bg: '#312e81',
-      fg: '#f472b6',
-      width: 3.0,
-      height: 0.56,
-    });
-    mriPortalSignW.rotation.y = -Math.PI / 2;
-    this._add(mriPortalSignW);
-    const mriPortalSignE = makeSign('⬅️ ALA TC · RECEPCIÓN', {
-      position: [11.54, 3.55, 6.3],
-      bg: '#0f172a',
-      fg: '#38bdf8',
-      width: 2.6,
-      height: 0.50,
-    });
-    mriPortalSignE.rotation.y = Math.PI / 2;
-    this._add(mriPortalSignE);
-
-    // Puerta corrediza plomada automática + letrero luminoso RAYOS X + baliza
-    this._buildSlidingDoor();
-
-    // Carteles principales Ala TC
-    this._add(makeSign('🏥 SERVICIO DE IMAGENOLOGÍA TC', { position: [-1.5, 3.45, -6.92], bg: '#0f172a', fg: '#38bdf8', width: 6.2, height: 0.82 }));
-    this._add(makeSign('☢️ ZONA CONTROLADA', { position: [-5.8, 2.65, -6.92], bg: '#facc15', fg: '#0f172a', width: 2.8, height: 0.60 }));
-    this._add(makeSign('🖥️ SALA DE CONSOLA', { position: [7.6, 3.45, -6.92], bg: '#0f172a', fg: '#34d399', width: 4.0, height: 0.78 }));
-
-    // Negatoscopio iluminado (TC Cráneo & Tórax) y Perchero de Delantales Plomados
-    this._buildNegatoscopio();
-    this._buildLeadApronRack();
-
-    // Tomógrafo + Paciente en (-1.5, 0, -2.5)
-    this.scanner.group.position.set(-1.5, 0, -2.5);
-    this._add(this.scanner.group);
-    this._solid({ center: [-1.5, 1.3, -2.5], size: [2.9, 2.6, 1.25] });
-    this._solid({ center: [-1.5, 0.65, -0.8], size: [0.85, 1.3, 2.2] });
-
-    // Inyector Dual de Contraste IV en (X=-3.6, Z=-1.6)
-    this._buildContrastInjector();
-
-    // Zona Recepción (escritorio + monitor de cola en vivo + banco + macetas) y Vestuario
-    this._buildReceptionArea();
-    this._buildWardrobeLocker();
-
-    // Zona Consola de Adquisición TC (escritorio + 2 monitores 3D en vivo)
-    this._buildConsoleArea();
-
-    // Ala de Resonancia Magnética 3.0T (Zonas III y IV)
-    this._buildMRIWing(wallH);
-
-    // 6 Estaciones interactivas en el piso (4 existentes Ala TC/Recepción + 2 nuevas Ala RM 3.0T)
-    this._createStation('order', '📋 Revisar Orden Médica', new THREE.Vector3(-3.2, 0.03, 4.3), 1.45, 0x38bdf8);
-    this._createStation('gantry', '🎯 Posicionar Paciente en TC', new THREE.Vector3(0.95, 0.03, -1.35), 1.55, 0xfacc15);
-    this._createStation('console', '⚡ Consola de Adquisición TC', new THREE.Vector3(7.4, 0.03, -2.5), 1.55, 0x34d399);
-    this._createStation('wardrobe', '🥼 Cambiar Bata de Tecnólogo', new THREE.Vector3(-6.1, 0.03, 5.2), 1.3, 0x818cf8);
-    this._createStation('mri-console', '🧠 Consola Planificador RM 3.0T', new THREE.Vector3(14.2, 0.03, -2.2), 1.6, 0xec4899);
-    this._createStation('mri-gantry', '🧲 Posicionar Paciente y Bobinas RM (PosiCoil 3D)', new THREE.Vector3(19.4, 0.03, -0.8), 1.6, 0xa855f7);
+    if (this._worlds.tc.root.parent !== scene) scene.add(this._worlds.tc.root);
+    if (this._worlds.rm.root.parent !== scene) scene.add(this._worlds.rm.root);
 
     this.setMissionStep(1);
+    this.setMRIMissionStep(1);
+    this.setActiveWorld(initialWorld);
+  }
+
+  setActiveWorld(worldId) {
+    const id = String(worldId || 'tc').toLowerCase() === 'rm' ? 'rm' : 'tc';
+    this.activeWorld = id;
+
+    for (const key of ['tc', 'rm']) {
+      const w = this._worlds[key];
+      const isActive = key === id;
+      if (w.root) w.root.visible = isActive;
+      for (const c of w.colliders) {
+        if (c && typeof c === 'object') c.enabled = isActive;
+      }
+    }
+
+    const activeW = this._worlds[id];
+    this.stations = activeW.stations;
+    this.colliders = activeW.colliders;
+
+    // La puerta corrediza plomada TC solo colisiona cuando RX está activo y cerrada
+    if (id === 'tc' && this.doorCollider) {
+      this.doorCollider.enabled = !!this.xrayActive && this._doorOpen < 0.35;
+    }
+
+    if (this._lights) {
+      this._lights.ceilingDiffMat = activeW.ceilingDiffMat;
+      this._lights.fills = activeW.fills;
+      if (this._lights.sun) {
+        const sun = this._lights.sun;
+        if (id === 'rm') {
+          sun.target.position.set(18.9, 0, 1);
+          sun.shadow.camera.left = -12;
+          sun.shadow.camera.right = 12;
+          sun.shadow.camera.top = 12;
+          sun.shadow.camera.bottom = -12;
+        } else {
+          sun.target.position.set(1.6, 0, 1);
+          sun.shadow.camera.left = -14;
+          sun.shadow.camera.right = 14;
+          sun.shadow.camera.top = 14;
+          sun.shadow.camera.bottom = -14;
+        }
+        sun.target.updateMatrixWorld();
+        sun.shadow.camera.updateProjectionMatrix();
+      }
+    }
+
+    if (id === 'tc') {
+      this.setMissionStep(this.activeStep);
+    } else {
+      this.setMRIMissionStep(this.mriActiveStep);
+    }
+    this.setLightingPreset(this._lightingPreset);
+    return id;
   }
 
   _createStation(id, label, pos, radius, colorHex) {
@@ -3014,14 +3256,29 @@ export class HospitalRoom {
     beacon.position.set(pos.x, 1.9, pos.z);
     this._add(beacon);
 
-    this.stations.push({ id, label, pos, radius, ring, disc, beacon });
+    const station = { id, label, pos, radius, ring, disc, beacon };
+    if (this._buildTarget) {
+      this._buildTarget.stations.push(station);
+    } else {
+      this.stations.push(station);
+    }
   }
 
   setMissionStep(step) {
     this.activeStep = step;
     const map = { 1: 'order', 2: 'gantry', 3: 'console' };
     const targetId = map[step];
-    for (const st of this.stations) {
+    const list = this._worlds.tc.built ? this._worlds.tc.stations : this.stations;
+    for (const st of list) {
+      st.beacon.visible = st.id === targetId;
+    }
+  }
+
+  setMRIMissionStep(step) {
+    this.mriActiveStep = step === 2 ? 2 : 1;
+    const targetId = this.mriActiveStep === 2 ? 'mri-console' : 'mri-gantry';
+    const list = this._worlds.rm.built ? this._worlds.rm.stations : this.stations;
+    for (const st of list) {
       st.beacon.visible = st.id === targetId;
     }
   }
@@ -3121,12 +3378,9 @@ export class HospitalRoom {
       this._elapsed = t;
     }
 
-    this.scanner.update(dt);
-    this.patient.update(dt);
-    if (this.mriScanner) this.mriScanner.update(dt);
-    if (this.mriPatient) this.mriPatient.update(dt);
+    const pPos = playerPos || this.ctx?.player?.position || null;
 
-    // 1. Estaciones en el suelo
+    // 1. Estaciones en el suelo (solo mundo activo)
     for (const st of this.stations) {
       const s = 1 + Math.sin(t * 3.5) * 0.06;
       st.ring.scale.set(s, s, 1);
@@ -3136,88 +3390,122 @@ export class HospitalRoom {
       }
     }
 
-    const pPos = playerPos || this.ctx?.player?.position || null;
+    if (this.activeWorld === 'tc') {
+      this.scanner.update(dt);
+      this.patient.update(dt);
 
-    // 2. Puerta corrediza plomada automática Ala TC (abre hacia -Z al acercarse si !xrayActive, cierra durante RX)
-    if (this.doorGroup) {
-      const dist = pPos ? Math.hypot(pPos.x - 4.2, pPos.z - this._doorClosedZ) : Infinity;
-      const targetOpen = this.xrayActive ? 0 : (pPos ? (dist <= 2.65 ? 1 : 0) : 1);
-      const speed = targetOpen > this._doorOpen ? 4.6 : 3.2;
+      // 2. Puerta corrediza plomada automática Mundo TC (abre hacia -Z al acercarse si !xrayActive, cierra durante RX)
+      if (this.doorGroup) {
+        const dist = pPos ? Math.hypot(pPos.x - 4.2, pPos.z - this._doorClosedZ) : Infinity;
+        const targetOpen = this.xrayActive ? 0 : (pPos ? (dist <= 2.65 ? 1 : 0) : 1);
+        const speed = targetOpen > this._doorOpen ? 4.6 : 3.2;
 
-      if (this._doorOpen < targetOpen) {
-        this._doorOpen = Math.min(targetOpen, this._doorOpen + dt * speed);
-      } else if (this._doorOpen > targetOpen) {
-        this._doorOpen = Math.max(targetOpen, this._doorOpen - dt * speed);
+        if (this._doorOpen < targetOpen) {
+          this._doorOpen = Math.min(targetOpen, this._doorOpen + dt * speed);
+        } else if (this._doorOpen > targetOpen) {
+          this._doorOpen = Math.max(targetOpen, this._doorOpen - dt * speed);
+        }
+
+        this.doorGroup.position.z = this._doorClosedZ + this._doorOpen * this._doorOpenOffsetZ;
+
+        if (this.doorCollider) {
+          const playerInDoorway = pPos
+            ? (Math.abs(pPos.x - 4.2) < 0.72 && pPos.z > 1.85 && pPos.z < 4.75)
+            : false;
+          // Solo bloquea cuando RX está activo y la puerta cerró (y nunca si el jugador está dentro del vano)
+          this.doorCollider.enabled = this.xrayActive && this._doorOpen < 0.35 && !playerInDoorway;
+        }
       }
 
-      this.doorGroup.position.z = this._doorClosedZ + this._doorOpen * this._doorOpenOffsetZ;
-
-      if (this.doorCollider) {
-        const playerInDoorway = pPos
-          ? (Math.abs(pPos.x - 4.2) < 0.72 && pPos.z > 1.85 && pPos.z < 4.75)
-          : false;
-        // Solo bloquea cuando RX está activo y la puerta cerró (y nunca si el jugador está dentro del vano)
-        this.doorCollider.enabled = this.xrayActive && this._doorOpen < 0.35 && !playerInDoorway;
-      }
-    }
-
-    // 2b. Puerta corrediza blindada RF automática Ala RM (X=17.2, Z=3.3; abre al acercarse el jugador)
-    if (this.mriDoorGroup) {
-      const mriDist = pPos ? Math.hypot(pPos.x - 17.2, pPos.z - this._mriDoorClosedZ) : Infinity;
-      const mriTarget = pPos ? (mriDist <= 2.65 ? 1 : 0) : 1;
-      const mriSpeed = mriTarget > this._mriDoorOpen ? 4.6 : 3.0;
-
-      if (this._mriDoorOpen < mriTarget) {
-        this._mriDoorOpen = Math.min(mriTarget, this._mriDoorOpen + dt * mriSpeed);
-      } else if (this._mriDoorOpen > mriTarget) {
-        this._mriDoorOpen = Math.max(mriTarget, this._mriDoorOpen - dt * mriSpeed);
+      // 3. Pulso de luz roja de advertencia RX (TC)
+      if (this.xrayActive) {
+        const pulse = 0.5 + 0.5 * Math.sin(t * 10);
+        if (this.rxBeaconMat) this.rxBeaconMat.emissiveIntensity = 1.6 + pulse * 2.2;
+        if (this.rxWarningLight) this.rxWarningLight.intensity = 1.6 + pulse * 2.4;
       }
 
-      this.mriDoorGroup.position.z = this._mriDoorClosedZ + this._mriDoorOpen * this._mriDoorOpenOffsetZ;
-    }
+      // 4. Animación de émbolos y brillo del Inyector Dual IV
+      if (this._injectorParts) {
+        const prevProg = this._injectorProgress;
+        if (this.contrastInjecting) {
+          this._injectorProgress = Math.min(1, this._injectorProgress + dt * 0.42);
+          const glow = 0.95 + Math.sin(t * 8) * 0.45;
+          this._injectorParts.contrastMat.emissiveIntensity = glow;
+          this._injectorParts.tubeMat.emissiveIntensity = 0.7 + Math.sin(t * 9) * 0.4;
+        } else {
+          this._injectorProgress = Math.max(0, this._injectorProgress - dt * 0.65);
+          this._injectorParts.contrastMat.emissiveIntensity = 0.85;
+          this._injectorParts.tubeMat.emissiveIntensity = 0.35;
+        }
 
-    // 3. Pulso de luz roja de advertencia RX (TC) y baliza permanente 3.0T (RM)
-    if (this.xrayActive) {
-      const pulse = 0.5 + 0.5 * Math.sin(t * 10);
-      if (this.rxBeaconMat) this.rxBeaconMat.emissiveIntensity = 1.6 + pulse * 2.2;
-      if (this.rxWarningLight) this.rxWarningLight.intensity = 1.6 + pulse * 2.4;
-    }
-
-    if (this.mriBeaconMat) {
-      const mriPulse = 0.5 + 0.5 * Math.sin(t * (this._mriScanning ? 9.5 : 2.6));
-      this.mriBeaconMat.emissiveIntensity = (this._mriScanning ? 1.8 : 1.0) + mriPulse * (this._mriScanning ? 1.8 : 0.7);
-      if (this.mriWarningLight) {
-        this.mriWarningLight.intensity = (this._mriScanning ? 1.4 : 0.8) + mriPulse * 0.9;
+        if (Math.abs(this._injectorProgress - prevProg) > 0.0001) {
+          this._applyInjectorPlungers();
+          this._drawInjectorScreen();
+        }
       }
-    }
+    } else {
+      if (this.mriScanner) this.mriScanner.update(dt);
+      if (this.mriPatient) this.mriPatient.update(dt);
 
-    // 4. Animación de émbolos y brillo del Inyector Dual IV
-    if (this._injectorParts) {
-      const prevProg = this._injectorProgress;
-      if (this.contrastInjecting) {
-        this._injectorProgress = Math.min(1, this._injectorProgress + dt * 0.42);
-        const glow = 0.95 + Math.sin(t * 8) * 0.45;
-        this._injectorParts.contrastMat.emissiveIntensity = glow;
-        this._injectorParts.tubeMat.emissiveIntensity = 0.7 + Math.sin(t * 9) * 0.4;
-      } else {
-        this._injectorProgress = Math.max(0, this._injectorProgress - dt * 0.65);
-        this._injectorParts.contrastMat.emissiveIntensity = 0.85;
-        this._injectorParts.tubeMat.emissiveIntensity = 0.35;
+      // 2b. Puerta corrediza blindada RF automática Mundo RM (X=17.2, Z=3.3; abre al acercarse el jugador)
+      if (this.mriDoorGroup) {
+        const mriDist = pPos ? Math.hypot(pPos.x - 17.2, pPos.z - this._mriDoorClosedZ) : Infinity;
+        const mriTarget = pPos ? (mriDist <= 2.65 ? 1 : 0) : 1;
+        const mriSpeed = mriTarget > this._mriDoorOpen ? 4.6 : 3.0;
+
+        if (this._mriDoorOpen < mriTarget) {
+          this._mriDoorOpen = Math.min(mriTarget, this._mriDoorOpen + dt * mriSpeed);
+        } else if (this._mriDoorOpen > mriTarget) {
+          this._mriDoorOpen = Math.max(mriTarget, this._mriDoorOpen - dt * mriSpeed);
+        }
+
+        this.mriDoorGroup.position.z = this._mriDoorClosedZ + this._mriDoorOpen * this._mriDoorOpenOffsetZ;
       }
 
-      if (Math.abs(this._injectorProgress - prevProg) > 0.0001) {
-        this._applyInjectorPlungers();
-        this._drawInjectorScreen();
+      // 3b. Baliza permanente 3.0T (RM)
+      if (this.mriBeaconMat) {
+        const mriPulse = 0.5 + 0.5 * Math.sin(t * (this._mriScanning ? 9.5 : 2.6));
+        this.mriBeaconMat.emissiveIntensity = (this._mriScanning ? 1.8 : 1.0) + mriPulse * (this._mriScanning ? 1.8 : 0.7);
+        if (this.mriWarningLight) {
+          this.mriWarningLight.intensity = (this._mriScanning ? 1.4 : 0.8) + mriPulse * 0.9;
+        }
       }
     }
   }
 
   dispose() {
-    for (const c of this.colliders) this.ctx.physics.remove(c);
-    this.colliders.length = 0;
+    const removed = new Set();
+    for (const c of this.colliders) {
+      if (c && !removed.has(c)) {
+        this.ctx.physics.remove(c);
+        removed.add(c);
+      }
+    }
+    for (const key of ['tc', 'rm']) {
+      const w = this._worlds[key];
+      if (!w) continue;
+      for (const c of w.colliders) {
+        if (c && !removed.has(c)) {
+          this.ctx.physics.remove(c);
+          removed.add(c);
+        }
+      }
+      w.colliders.length = 0;
+      if (w.root) {
+        disposeObject(w.root, this.ctx.scene);
+      } else {
+        for (const o of w.objects) disposeObject(o, this.ctx.scene);
+      }
+      w.objects.length = 0;
+      w.stations.length = 0;
+      w.ceilingDiffMat = null;
+      w.fills = [];
+      w.built = false;
+    }
+    this.colliders = [];
+    this.stations = [];
     for (const o of this.objects) disposeObject(o, this.ctx.scene);
     this.objects.length = 0;
-    this.stations.length = 0;
     this.rxSignMat = null;
     this.rxBeaconMat = null;
     this.rxWarningLight = null;

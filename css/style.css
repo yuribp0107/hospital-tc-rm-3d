@@ -845,12 +845,437 @@ html, body {
   gap: 6px 10px;
 }
 
+/* Servicio de Imagenología (RIS Hub) + Navegación de Mundos Separados */
+body.in-service-hub #touch-controls {
+  display: none !important;
+}
+.world-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.btn-service-home {
+  background: rgba(15, 23, 42, 0.9);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #e0f2fe;
+  font-weight: 700;
+}
+.btn-service-home:hover {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.25);
+}
+.world-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.world-pill.tc {
+  background: rgba(14, 165, 233, 0.22);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #7dd3fc;
+}
+.world-pill.rm {
+  background: rgba(168, 85, 247, 0.24);
+  border: 1px solid rgba(217, 70, 239, 0.6);
+  color: #f0abfc;
+}
+.step-mri-btn.done {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(52, 211, 153, 0.65);
+  color: #6ee7b7;
+}
+
+.service-hub-backdrop {
+  z-index: 25;
+  background: rgba(2, 6, 23, 0.56);
+  backdrop-filter: blur(5px);
+  padding: 14px;
+  align-items: center;
+  justify-content: center;
+}
+.service-hub-card {
+  width: min(1000px, 95vw);
+  max-width: 1000px;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 18px 20px;
+  gap: 14px;
+}
+.service-hub-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+  padding-bottom: 12px;
+}
+.service-hub-header h1 {
+  margin: 4px 0 2px;
+  font-size: clamp(18px, 2.2vw, 24px);
+  color: #f8fafc;
+}
+.service-hub-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.service-hub-body {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-right: 4px;
+}
+.hub-hero-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 12px;
+  align-items: stretch;
+}
+.hub-next-card {
+  background: linear-gradient(145deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.86));
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.hub-next-top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.hub-world-badge {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 999px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+.hub-world-badge.tc {
+  background: rgba(14, 165, 233, 0.22);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #7dd3fc;
+}
+.hub-world-badge.rm {
+  background: rgba(168, 85, 247, 0.24);
+  border: 1px solid rgba(217, 70, 239, 0.55);
+  color: #f0abfc;
+}
+.hub-subtype-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: #cbd5e1;
+  background: rgba(148, 163, 184, 0.16);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.hub-next-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #38bdf8;
+  margin-top: 2px;
+}
+.hub-next-card h2 {
+  margin: 0;
+  font-size: 19px;
+  color: #ffffff;
+}
+.hub-next-patient {
+  margin: 0;
+  font-size: 13px;
+  color: #cbd5e1;
+  font-weight: 600;
+}
+.hub-next-summary {
+  margin: 0;
+  font-size: 12.5px;
+  color: #94a3b8;
+  line-height: 1.4;
+  flex: 1;
+}
+.hub-next-actions {
+  margin-top: 6px;
+  display: flex;
+  gap: 8px;
+}
+.hub-attend-btn {
+  width: 100%;
+  font-size: 14px;
+  padding: 10px 14px;
+}
+.hub-side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.hub-world-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hub-world-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 11px;
+  padding: 10px 12px;
+  color: #e2e8f0;
+  cursor: pointer;
+  transition: transform .12s ease, border-color .15s ease, background .15s ease;
+}
+.hub-world-card:hover {
+  transform: translateY(-1px);
+}
+.hub-world-card.tc:hover {
+  border-color: #38bdf8;
+  background: rgba(14, 116, 144, 0.26);
+}
+.hub-world-card.rm:hover {
+  border-color: #d946ef;
+  background: rgba(107, 33, 168, 0.28);
+}
+.hub-wc-icon {
+  font-size: 24px;
+  flex: 0 0 auto;
+}
+.hub-wc-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.hub-wc-body strong {
+  font-size: 13.5px;
+  color: #f8fafc;
+}
+.hub-wc-body span {
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+.hub-wc-go {
+  font-size: 12px;
+  font-weight: 700;
+  color: #38bdf8;
+  white-space: nowrap;
+}
+.hub-world-card.rm .hub-wc-go {
+  color: #e879f9;
+}
+.hub-diff-box {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.hub-diff-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+  margin-bottom: 6px;
+}
+.hub-diff-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.hub-diff-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  background: rgba(30, 41, 59, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 8px;
+  padding: 6px 8px;
+  color: #e2e8f0;
+  cursor: pointer;
+  font-size: 11px;
+  text-align: left;
+  min-width: 0;
+}
+.hub-diff-btn strong {
+  font-size: 11.5px;
+}
+.hub-diff-btn span {
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+.hub-diff-btn.active {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.2);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45);
+}
+.hub-worklist-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hub-worklist-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.hub-worklist-head .sub {
+  display: block;
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+.hub-worklist-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hub-tab {
+  background: rgba(30, 41, 59, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.hub-tab.active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: #38bdf8;
+  color: #ffffff;
+}
+.hub-worklist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 290px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.hub-worklist-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 10px;
+  padding: 8px 10px;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease;
+}
+.hub-worklist-row:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(30, 41, 59, 0.9);
+}
+.hub-worklist-row.is-rm:hover {
+  border-color: rgba(217, 70, 239, 0.55);
+}
+.hub-worklist-row.is-next {
+  border-color: rgba(250, 204, 21, 0.65);
+  background: rgba(250, 204, 21, 0.08);
+}
+.hub-worklist-row.is-done {
+  opacity: 0.82;
+}
+.hub-row-mod {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 104px;
+  flex: 0 0 auto;
+}
+.hub-row-sub {
+  font-size: 10.5px;
+  color: #94a3b8;
+  font-weight: 600;
+}
+.hub-row-main {
+  flex: 1;
+  min-width: 0;
+}
+.hub-row-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f8fafc;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.hub-row-next-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.22);
+  color: #fde047;
+  border: 1px solid rgba(250, 204, 21, 0.5);
+}
+.hub-row-meta {
+  font-size: 11.5px;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hub-row-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.hub-row-score {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+.hub-row-score.done {
+  color: #34d399;
+}
+.hub-row-go {
+  padding: 5px 10px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.hub-worklist-empty {
+  padding: 18px;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 13px;
+}
+
 @media (max-width: 900px) {
   .gantry-panel, .mri-gantry-panel { width: 312px; top: 96px; }
 }
 
 @media (max-width: 780px) {
-  .cases-grid, .console-grid, .console-grid-planner, .results-grid, .difficulty-grid, .series-grid, .confirm-bar, .mri-plan-top-meta, .mri-plan-controls, .mri-plan-sliders { grid-template-columns: 1fr; }
+  .cases-grid, .console-grid, .console-grid-planner, .results-grid, .difficulty-grid, .series-grid, .confirm-bar, .mri-plan-top-meta, .mri-plan-controls, .mri-plan-sliders, .hub-hero-grid, .hub-diff-row { grid-template-columns: 1fr; }
+  .mission-card { width: 100%; }
+  .mission-head-row { flex-wrap: nowrap; min-width: 0; }
+  .case-badge { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; }
+  .mode-badge { flex: 0 0 auto; white-space: nowrap; }
+  .world-nav { padding: 2px; gap: 4px; }
   .triplanar-grid { grid-template-columns: 1fr 1fr; }
   .mri-geo-tiles { grid-template-columns: repeat(3, 1fr); }
   .dose-bar { grid-template-columns: 1fr 1fr; }
@@ -858,6 +1283,15 @@ html, body {
   .dose-bar-compact .alara-pill { grid-column: span 2; }
   .mri-modal-card { width: 98vw; height: 95vh; max-height: 95vh; }
   .mri-tab { font-size: 11.5px; padding: 6px 10px; }
+  .service-hub-backdrop { padding: 8px; }
+  .service-hub-card { width: 100%; max-width: 100%; max-height: 94vh; padding: 12px; gap: 10px; }
+  .service-hub-header { flex-direction: column; align-items: stretch; gap: 8px; }
+  .service-hub-tools { justify-content: flex-start; }
+  .hub-worklist-row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .hub-row-mod { flex-direction: row; align-items: center; justify-content: space-between; min-width: 0; }
+  .hub-row-meta { white-space: normal; }
+  .hub-row-right { justify-content: space-between; }
+  .modal-footer { flex-wrap: wrap; }
 }
 
 @media (max-width: 600px) {
@@ -868,6 +1302,21 @@ html, body {
   .modal-mri-planner {
     width: 98vw;
     padding: 9px 10px;
+  }
+  .hud-right-group {
+    gap: 4px;
+  }
+  .hud-pill, .hud-btn {
+    padding: 4px 7px;
+    font-size: 11px;
+    border-radius: 9px;
+  }
+  .world-pill, .btn-service-home {
+    font-size: 10.5px;
+    padding: 3px 7px;
+  }
+  .service-hub-card {
+    padding: 10px;
   }
   .triplanar-grid {
     grid-template-columns: 1fr;

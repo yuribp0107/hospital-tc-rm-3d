@@ -975,7 +975,7 @@ body.hud-compact .wing-btn {
     font-size: 11px;
   }
   .xray-banner {
-    top: 158px;
+    top: var(--uip-mobile-top, 176px);
     max-width: calc(100vw - 16px);
     white-space: normal;
     text-align: center;
@@ -993,13 +993,13 @@ body.hud-compact .wing-btn {
 
   /* Minimapa colapsado arriba-izquierda debajo del HUD, lejos del joystick táctil */
   .uip-minimap {
-    top: 162px;
+    top: var(--uip-mobile-top, 176px);
     left: 8px;
     bottom: auto;
     z-index: 24;
   }
   body.hud-compact .uip-minimap {
-    top: 108px;
+    top: var(--uip-mobile-top, 108px);
   }
   .uip-minimap-card {
     width: min(244px, calc(100vw - 16px));
@@ -1007,7 +1007,7 @@ body.hud-compact .wing-btn {
 
   /* QuickControls en píldoras solo-icono arriba-derecha debajo del HUD, lejos de TouchControls */
   .uip-quickdock {
-    top: 162px;
+    top: var(--uip-mobile-top, 176px);
     right: 8px;
     left: auto;
     bottom: auto;
@@ -1017,7 +1017,7 @@ body.hud-compact .wing-btn {
     z-index: 24;
   }
   body.hud-compact .uip-quickdock {
-    top: 108px;
+    top: var(--uip-mobile-top, 108px);
   }
   .uip-qd-text,
   .uip-qd-kbd {
@@ -1055,14 +1055,14 @@ body.hud-compact .wing-btn {
 
 @media (max-width: 480px) {
   .uip-minimap {
-    top: 176px;
+    top: var(--uip-mobile-top, 186px);
   }
   .uip-quickdock {
-    top: 176px;
+    top: var(--uip-mobile-top, 186px);
   }
   body.hud-compact .uip-minimap,
   body.hud-compact .uip-quickdock {
-    top: 114px;
+    top: var(--uip-mobile-top, 114px);
   }
   .uip-coach-grid {
     grid-template-columns: 1fr;

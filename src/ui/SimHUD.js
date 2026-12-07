@@ -21,6 +21,14 @@ import {
   clearCustomMRIPlaneImage,
   clearAllCustomMRIPlaneImages,
 } from '../sim/MRIPlannerRenderer.js';
+import {
+  buildServiceWorklist,
+  filterWorklist,
+  getWorklistCounts,
+  getWorklistItemBest,
+  isWorklistItemCompleted,
+  getNextWorklistItem,
+} from '../sim/ServiceWorklist.js';
 
 const KV_OPTIONS = [80, 100, 120, 140];
 const SLICE_OPTIONS = [1.0, 1.5, 3.0, 5.0];
@@ -127,6 +135,12 @@ export class SimHUD {
     onOpenPlugins,
     onOpenProgress,
     onStepClick,
+    onMRIStepClick,
+    onBackToService,
+    onEnterWorld,
+    onDispatchWorklistItem,
+    onAttendNextPatient,
+    onContinueMRIToPlanner,
     onInteractPrompt,
   }) {
     this.root = root || document.getElementById('hud');
@@ -168,11 +182,19 @@ export class SimHUD {
       onOpenPlugins,
       onOpenProgress,
       onStepClick,
+      onMRIStepClick,
+      onBackToService,
+      onEnterWorld,
+      onDispatchWorklistItem,
+      onAttendNextPatient,
+      onContinueMRIToPlanner,
       onInteractPrompt,
     };
 
     this._lastTimerSec = null;
     this._hoverSyncZCm = null;
+    this._hubFilter = 'all';
+    this._lastHubState = null;
     this._mriPlanHoverNorm = null;
     this._mriActiveDrag = null;
     this._mriHoverPart = null;
@@ -198,6 +220,7 @@ export class SimHUD {
 
     // 1. Top Bar
     const top = this._el('div', 'hud-top');
+    this.topBar = top;
     this.leftCard = this._el('div', 'hud-card mission-card', `
       <div class="mission-head-row">
         <div class="case-badge" id="hudCaseTitle">Caso 1/${CT_CASES.length}: TC de Cráneo Simple</div>
@@ -210,14 +233,14 @@ export class SimHUD {
         <span class="step clickable" data-step="3" role="button" tabindex="0" title="Guía hacia la Consola TC (abre si estás cerca)">3. Consola</span>
       </div>
       <div class="mission-steps mri-mission-steps hidden" id="hudMriSteps">
-        <button type="button" class="step step-mri-btn" id="btnHudOpenPosicoil" data-open-mri="posicoil" title="Abrir PosiCoil 3D (o pulsa E junto al imán)">🧲 1. PosiCoil 3D</button>
-        <button type="button" class="step step-mri-btn" id="btnHudOpenPlanificador" data-open-mri="planificador" title="Abrir Planificador RM 3.0T (o pulsa E en Consola RM)">🧠 2. Planificador RM 3.0T</button>
+        <button type="button" class="step step-mri-btn active" id="btnHudMriStep1" data-mri-step="1" title="Paso 1: Posicionar paciente y bobina RF (PosiCoil 3D en Zona IV)">🧲 1. PosiCoil 3D</button>
+        <button type="button" class="step step-mri-btn" id="btnHudMriStep2" data-mri-step="2" title="Paso 2: Planificador Triplanar RM 3.0T (Zona III)">🧠 2. Planificador RM 3.0T</button>
       </div>
     `);
     this.rightCard = this._el('div', 'hud-right-group', `
-      <div class="wing-nav" id="hudWingNav" role="group" aria-label="Navegación entre alas">
-        <button type="button" class="hud-btn wing-btn wing-tc active" id="btnWingTC" data-wing="tc" title="Teletransportarse al Ala TC / Recepción">☢️ Ala TC</button>
-        <button type="button" class="hud-btn wing-btn wing-rm" id="btnWingRM" data-wing="rm" title="Teletransportarse al Ala RM 3.0T (Zonas III y IV)">🧲 Ala RM 3.0T</button>
+      <div class="wing-nav world-nav" id="hudWorldNav">
+        <button type="button" class="hud-btn btn-service-home" id="btnBackToService" title="Volver al Servicio de Imagenología (RIS)">🏥 Servicio</button>
+        <span class="world-pill tc" id="hudWorldPill">☢️ MUNDO TC</span>
       </div>
       <div class="hud-pill timer-pill hidden" id="hudTimerPill" title="Tiempo restante de guardia">⏱ <span id="hudTimerVal">02:00</span></div>
       <div class="hud-pill rank-pill" id="hudRankPill" title="Ver Bitácora Clínica (25 casos)" role="button" tabindex="0"><span id="hudRank">Estudiante</span> · <span id="hudXp">0</span> XP</div>
@@ -246,7 +269,98 @@ export class SimHUD {
     this.toastEl = this._el('div', 'hud-toast hidden');
     this.root.appendChild(this.toastEl);
 
-    // 5. Modal Orden Médica / Selector de Casos y Modo Guardia
+    // 4b. Pantalla Principal: Servicio de Imagenología (RIS) sobre escena 3D orbital
+    this.serviceHubModal = this._el('div', 'modal-backdrop service-hub-backdrop hidden', `
+      <div class="modal-card service-hub-card ui-panel">
+        <div class="service-hub-header">
+          <div>
+            <div class="header-tags">
+              <span class="panel-kicker">SISTEMA DE INFORMACIÓN RADIOLÓGICA · RIS</span>
+              <span class="tag-clinical" id="hubProgressSummary">0/25 estudios</span>
+            </div>
+            <h1>🏥 Servicio de Imagenología Hospitalaria</h1>
+            <p class="sub">Atiende pacientes por orden de llegada o ingresa directamente a Mundo TC o Mundo RM 3.0T.</p>
+          </div>
+          <div class="service-hub-tools">
+            <div class="hud-pill rank-pill" id="hubRankPill" title="Ver Bitácora Clínica (25 casos)" role="button" tabindex="0"><span id="hubRank">Estudiante</span> · <span id="hubXp">0</span> XP</div>
+            <div class="hud-pill coin-pill">🪙 <span id="hubCoins">0</span></div>
+            <button type="button" class="hud-btn" id="btnHubToggleCoat" title="Ponerse o quitarse la bata de tecnólogo">🥼 Bata</button>
+            <button type="button" class="hud-btn" id="btnHubOpenPlugins" title="Gestor de Plugins UI (P)">🧩</button>
+            <button type="button" class="hud-btn" id="btnHubOpenHelp" title="Controles">❓</button>
+            <button type="button" class="hud-btn" id="btnHubToggleMute" title="Sonido">🔊</button>
+          </div>
+        </div>
+
+        <div class="service-hub-body">
+          <div class="hub-hero-grid">
+            <div class="hub-next-card" id="hubNextCard">
+              <div class="hub-next-top">
+                <span class="hub-world-badge tc" id="hubNextWorldBadge">☢️ MUNDO TC</span>
+                <span class="tag-clinical" id="hubNextUrgency">Turno</span>
+                <span class="hub-subtype-tag" id="hubNextSubtype">Tomografía</span>
+              </div>
+              <div class="hub-next-kicker">SIGUIENTE PACIENTE EN TURNO</div>
+              <h2 id="hubNextTitle">Cargando lista RIS...</h2>
+              <p class="hub-next-patient" id="hubNextPatient"></p>
+              <p class="hub-next-summary" id="hubNextSummary"></p>
+              <div class="hub-next-actions">
+                <button type="button" class="btn-primary hub-attend-btn" id="btnHubAttendNext">▶ Atender Siguiente Paciente</button>
+              </div>
+            </div>
+
+            <div class="hub-side-col">
+              <div class="hub-world-cards">
+                <button type="button" class="hub-world-card tc" id="btnHubEnterTC">
+                  <div class="hub-wc-icon">☢️</div>
+                  <div class="hub-wc-body">
+                    <strong>Entrar a Mundo TC</strong>
+                    <span>Sala de Tomografía + Consola (${CT_CASES.length} casos)</span>
+                  </div>
+                  <span class="hub-wc-go">Entrar →</span>
+                </button>
+                <button type="button" class="hub-world-card rm" id="btnHubEnterRM">
+                  <div class="hub-wc-icon">🧲</div>
+                  <div class="hub-wc-body">
+                    <strong>Entrar a Mundo RM 3.0T</strong>
+                    <span>Paso 1: PosiCoil Zona IV · Paso 2: Planificador Zona III (${MRI_CASES.length + MRI_PLAN_CASES.length} casos)</span>
+                  </div>
+                  <span class="hub-wc-go">Entrar →</span>
+                </button>
+              </div>
+
+              <div class="hub-diff-box">
+                <div class="hub-diff-head">
+                  <span>⏱️ Modalidad / Guardia</span>
+                  <span class="hub-shift-mini" id="hubShiftStats">🏆 Racha: 0</span>
+                </div>
+                <div class="hub-diff-row" id="hubDifficultyRow"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hub-worklist-section">
+            <div class="hub-worklist-head">
+              <div>
+                <strong>📋 Lista de Trabajo del Servicio (25 exámenes)</strong>
+                <span class="sub">Haz clic en cualquier paciente para ir directo a su sala y estación</span>
+              </div>
+              <div class="hub-worklist-tabs" id="hubWorklistTabs" role="tablist">
+                <button type="button" class="hub-tab active" data-hub-filter="all">Todos (25)</button>
+                <button type="button" class="hub-tab" data-hub-filter="tc">☢️ TC (10)</button>
+                <button type="button" class="hub-tab" data-hub-filter="posicoil">🧲 PosiCoil RM (8)</button>
+                <button type="button" class="hub-tab" data-hub-filter="planificador">🧠 Planificador RM (7)</button>
+                <button type="button" class="hub-tab" data-hub-filter="pending">⏳ Pendientes (25)</button>
+              </div>
+            </div>
+            <div class="hub-worklist-list" id="hubWorklistList"></div>
+          </div>
+        </div>
+      </div>
+    `);
+    this.serviceHubModal.id = 'serviceHubModal';
+    this.root.appendChild(this.serviceHubModal);
+
+    // 5. Modal Orden Médica / Selector de Casos y Modo Guardia (Mundo TC)
     this.orderModal = this._el('div', 'modal-backdrop hidden', `
       <div class="modal-card ui-panel">
         <div class="modal-header">
@@ -261,13 +375,6 @@ export class SimHUD {
           <button type="button" class="close-btn" data-close="1">✕</button>
         </div>
         <div class="order-body">
-          <div class="mri-switch-strip" id="ordMriSwitchBox">
-            <span>🧲 <strong>Modo Resonancia Magnética 3.0T:</strong></span>
-            <div class="mri-switch-actions">
-              <button type="button" class="hud-btn wing-btn wing-rm" id="btnOrdGoPosicoil" data-open-mri="posicoil">🧲 PosiCoil 3D (8 casos)</button>
-              <button type="button" class="hud-btn wing-btn wing-rm" id="btnOrdGoPlanificador" data-open-mri="planificador">🧠 Planificador RM 3.0T</button>
-            </div>
-          </div>
           <div class="info-box">
             <strong>Indicación clínica:</strong>
             <p id="ordIndication"></p>
@@ -290,11 +397,13 @@ export class SimHUD {
           <div class="cases-grid" id="ordCasesGrid"></div>
         </div>
         <div class="modal-footer">
+          <button type="button" class="btn-secondary" id="btnOrdBackToService">🏥 Volver al Servicio</button>
           <button type="button" class="btn-secondary" data-close="1">Cerrar (Esc)</button>
           <button type="button" class="btn-primary" id="btnAcceptOrder">Aceptar caso e ir al Escáner TC →</button>
         </div>
       </div>
     `);
+    this.orderModal.id = 'orderModal';
     this.root.appendChild(this.orderModal);
 
     // 6. Panel lateral derecho del Gantry (deja el 3D visible a la izquierda)
@@ -559,9 +668,10 @@ export class SimHUD {
           <div class="feedback-list" id="resFeedbackList"></div>
         </div>
         <div class="modal-footer">
+          <button type="button" class="btn-secondary" id="btnResService">🏥 Servicio</button>
           <button type="button" class="btn-secondary" id="btnResWalk">Volver a caminar</button>
           <button type="button" class="btn-secondary" id="btnResRetry">↻ Repetir caso</button>
-          <button type="button" class="btn-primary" id="btnResNext">Siguiente paciente →</button>
+          <button type="button" class="btn-primary" id="btnResNext">▶ Siguiente del Turno →</button>
         </div>
       </div>
     `);
@@ -576,12 +686,12 @@ export class SimHUD {
         </div>
         <div class="order-body">
           <div class="info-box">
-            <strong>Flujo en 3 estaciones + Vestuario:</strong>
-            <p>1) Acércate a <b>Recepción</b> para leer la orden médica, elegir entre <b>${CT_CASES.length} casos clínicos</b> y seleccionar <b>Práctica Libre</b> o <b>Guardia con reloj</b>.<br>
-               2) Ve a la <b>Sala del Escáner TC</b> para posicionar paciente, brazos, accesorios, altura Y, láseres y tilt.<br>
-               3) Cruza a la <b>Sala de Consola</b> (tras el vidrio plomado), ajusta <b>kV, mAs, Pitch, Contraste IV</b> cuidando el principio <b>ALARA</b>, toma el Scout y dispara RX.<br>
-               4) Usa el casillero de Recepción o el botón <b>🥼 Bata</b> para ponerte o quitarte tu bata blanca.<br>
-               5) Cruza al <b>Ala RM 3.0T</b> (o pulsa <b>🧲 Ala RM 3.0T</b>) para usar <b>PosiCoil 3D</b> (posicionamiento y bobinas RF en Zona IV) y el <b>Planificador RM 3.0T</b> (Zona III).</p>
+            <strong>Flujo en Servicio de Imagenología + Mundos TC y RM 3.0T:</strong>
+            <p>1) Desde la pantalla principal <b>🏥 Servicio de Imagenología (RIS)</b>, atiende al siguiente paciente del turno o entra libremente a <b>Mundo TC</b> o <b>Mundo RM 3.0T</b>.<br>
+               2) En <b>Mundo TC</b>: revisa la <b>Orden</b> en Recepción, posiciona al paciente en el <b>Escáner TC</b>, ajusta <b>kV, mAs, Pitch, Contraste IV</b> cuidando el principio <b>ALARA</b> en la <b>Consola</b>, adquiere Topograma y dispara RX.<br>
+               3) En <b>Mundo RM 3.0T</b>: completa el flujo guiado — <b>Paso 1: PosiCoil 3D</b> en Zona IV (bobinas RF y seguridad) → <b>Paso 2: Planificador Triplanar RM 3.0T</b> en Zona III.<br>
+               4) Usa los casilleros o el botón <b>🥼 Bata</b> para equipar tu bata, y <b>🏥 Servicio</b> arriba a la derecha para volver al listado RIS y cambiar de modalidad.<br>
+               5) Tu progreso por los <b>25 estudios</b> (10 TC · 8 PosiCoil · 7 Planificador) queda registrado en la <b>Bitácora Clínica</b>.</p>
           </div>
           <div class="info-box">
             <strong>Controles PC:</strong>
@@ -729,9 +839,10 @@ export class SimHUD {
         </div>
         <div class="feedback-list" id="mriResFeedbackList"></div>
         <div class="modal-footer">
+          <button type="button" class="btn-secondary" id="btnMriResService">🏥 Servicio</button>
           <button type="button" class="btn-secondary" id="btnMriResRetry">↻ Reintentar</button>
-          <button type="button" class="btn-secondary" id="btnMriResOpenPlan">🧠 Planificador RM 3.0T</button>
-          <button type="button" class="btn-primary btn-mri-action" id="btnMriResNext">Siguiente Caso RM →</button>
+          <button type="button" class="btn-primary btn-mri-action" id="btnMriResContinuePlan">🧠 Paso 2: Planificador RM →</button>
+          <button type="button" class="btn-secondary" id="btnMriResNext">Otro PosiCoil →</button>
         </div>
       </div>
     `);
@@ -910,9 +1021,10 @@ export class SimHUD {
           <div class="feedback-list" id="mriPlanResFeedbackList"></div>
         </div>
         <div class="modal-footer">
+          <button type="button" class="btn-secondary" id="btnMriPlanResService">🏥 Servicio</button>
           <button type="button" class="btn-secondary" id="btnMriPlanResRetry">↻ Reintentar</button>
-          <button type="button" class="btn-secondary" id="btnMriPlanResGantry">🧲 PosiCoil 3D</button>
-          <button type="button" class="btn-primary btn-mri-action" id="btnMriPlanResNext">Siguiente Caso RM →</button>
+          <button type="button" class="btn-secondary" id="btnMriPlanResGantry">🧲 Paso 1: PosiCoil 3D</button>
+          <button type="button" class="btn-primary btn-mri-action" id="btnMriPlanResNext">▶ Siguiente del Turno →</button>
         </div>
       </div>
     `);
@@ -921,14 +1033,79 @@ export class SimHUD {
   }
 
   _bindEvents() {
-    this.root.querySelector('#btnWingTC').addEventListener('click', () => {
+    this.root.querySelector('#btnBackToService').addEventListener('click', () => {
       this.audio.play('click');
-      this.cb.onTeleportWing?.('tc');
+      this.cb.onBackToService?.();
     });
-    this.root.querySelector('#btnWingRM').addEventListener('click', () => {
+    this.root.querySelector('#btnOrdBackToService').addEventListener('click', () => {
       this.audio.play('click');
-      this.cb.onTeleportWing?.('rm');
+      this.cb.onBackToService?.();
     });
+    this.root.querySelectorAll('#hudMriSteps [data-mri-step]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this.cb.onMRIStepClick?.(Number(btn.dataset.mriStep));
+      });
+    });
+
+    // Servicio de Imagenología (RIS Hub)
+    this.serviceHubModal.querySelector('#btnHubAttendNext').addEventListener('click', () => {
+      this.audio.play('beep');
+      this.cb.onAttendNextPatient?.();
+    });
+    this.serviceHubModal.querySelector('#btnHubEnterTC').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onEnterWorld?.('tc');
+    });
+    this.serviceHubModal.querySelector('#btnHubEnterRM').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onEnterWorld?.('rm');
+    });
+    const hubRankPill = this.serviceHubModal.querySelector('#hubRankPill');
+    if (hubRankPill) {
+      const openHubProgress = () => {
+        this.audio.play('click');
+        this.cb.onOpenProgress?.();
+      };
+      hubRankPill.addEventListener('click', openHubProgress);
+      hubRankPill.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openHubProgress();
+        }
+      });
+    }
+    this.serviceHubModal.querySelector('#btnHubToggleCoat').addEventListener('click', () => {
+      this.cb.onToggleLabCoat?.();
+    });
+    this.serviceHubModal.querySelector('#btnHubOpenPlugins').addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.audio.play('click');
+      this.cb.onOpenPlugins?.();
+    });
+    this.serviceHubModal.querySelector('#btnHubOpenHelp').addEventListener('click', () => {
+      this.audio.play('click');
+      this.helpModal.classList.remove('hidden');
+    });
+    const muteBtn = this.root.querySelector('#btnToggleMute');
+    const hubMuteBtn = this.serviceHubModal.querySelector('#btnHubToggleMute');
+    const toggleMuteAll = () => {
+      const m = !this.audio.muted;
+      this.audio.setMuted(m);
+      const icon = m ? '🔇' : '🔊';
+      if (muteBtn) muteBtn.textContent = icon;
+      if (hubMuteBtn) hubMuteBtn.textContent = icon;
+      if (!m) this.audio.play('click');
+    };
+    hubMuteBtn.addEventListener('click', toggleMuteAll);
+    this.serviceHubModal.querySelectorAll('#hubWorklistTabs [data-hub-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.audio.play('click');
+        this._hubFilter = btn.dataset.hubFilter || 'all';
+        if (this._lastHubState) this.syncServiceHub(this._lastHubState);
+      });
+    });
+
     this.root.querySelectorAll('[data-open-mri]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.audio.play('click');
@@ -991,13 +1168,7 @@ export class SimHUD {
       this.audio.play('click');
       this.helpModal.classList.add('hidden');
     });
-    const muteBtn = this.root.querySelector('#btnToggleMute');
-    muteBtn.addEventListener('click', () => {
-      const m = !this.audio.muted;
-      this.audio.setMuted(m);
-      muteBtn.textContent = m ? '🔇' : '🔊';
-      if (!m) this.audio.play('click');
-    });
+    muteBtn.addEventListener('click', toggleMuteAll);
 
     // Cerrar modales / paneles
     this.root.querySelectorAll('[data-close]').forEach((btn) => {
@@ -1263,6 +1434,10 @@ export class SimHUD {
     });
 
     // Resultados
+    this.resultsModal.querySelector('#btnResService').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onBackToService?.();
+    });
     this.resultsModal.querySelector('#btnResWalk').addEventListener('click', () => {
       this.audio.play('click');
       this.cb.onCloseStation?.();
@@ -1273,7 +1448,8 @@ export class SimHUD {
     });
     this.resultsModal.querySelector('#btnResNext').addEventListener('click', () => {
       this.audio.play('click');
-      this.cb.onNextCase?.();
+      if (this.cb.onAttendNextPatient) this.cb.onAttendNextPatient();
+      else this.cb.onNextCase?.();
     });
 
     // Modal RM 3.0T: pestañas y chips de bobina RF
@@ -1372,13 +1548,18 @@ export class SimHUD {
     });
 
     // Modal de Resultados RM 3.0T
+    this.mriResultsModal.querySelector('#btnMriResService').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onBackToService?.();
+    });
     this.mriResultsModal.querySelector('#btnMriResRetry').addEventListener('click', () => {
       this.audio.play('click');
       this.cb.onMRIRetry?.();
     });
-    this.mriResultsModal.querySelector('#btnMriResOpenPlan').addEventListener('click', () => {
+    this.mriResultsModal.querySelector('#btnMriResContinuePlan').addEventListener('click', () => {
       this.audio.play('click');
-      this.cb.onOpenMRI?.('planificador');
+      if (this.cb.onContinueMRIToPlanner) this.cb.onContinueMRIToPlanner();
+      else this.cb.onOpenMRI?.('planificador');
     });
     this.mriResultsModal.querySelector('#btnMriResNext').addEventListener('click', () => {
       this.audio.play('click');
@@ -1639,6 +1820,10 @@ export class SimHUD {
     bindTriplanarCanvas('#mriCanvasAx', 'AX');
 
     // Resultados de Adquisición RM
+    this.mriPlanResultsModal.querySelector('#btnMriPlanResService').addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onBackToService?.();
+    });
     this.mriPlanResultsModal.querySelector('#btnMriPlanResRetry').addEventListener('click', () => {
       this.audio.play('click');
       this.cb.onMRIPlanRetry?.();
@@ -1649,11 +1834,49 @@ export class SimHUD {
     });
     this.mriPlanResultsModal.querySelector('#btnMriPlanResNext').addEventListener('click', () => {
       this.audio.play('click');
-      this.cb.onMRIPlanNextCase?.();
+      if (this.cb.onAttendNextPatient) this.cb.onAttendNextPatient();
+      else this.cb.onMRIPlanNextCase?.();
     });
+
+    if (this.topBar && typeof ResizeObserver !== 'undefined') {
+      this._topBarObserver = new ResizeObserver(() => this._syncHudTopMetrics());
+      this._topBarObserver.observe(this.topBar);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', () => this._syncHudTopMetrics());
+    }
   }
 
-  updateTopHUD({ clinicalCase, step, coins, xp, rank, difficulty = 'free', streak = 0, labCoat = false, activeWing = 'tc', mriState = null }) {
+  _syncHudTopMetrics() {
+    if (typeof document === 'undefined' || !this.topBar || this.topBar.classList.contains('hidden')) return;
+    const rect = this.topBar.getBoundingClientRect();
+    if (rect.height > 0) {
+      const nextTop = Math.ceil(rect.bottom + 8);
+      document.documentElement.style.setProperty('--uip-mobile-top', `${nextTop}px`);
+    }
+  }
+
+  _scheduleHudTopSync() {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => this._syncHudTopMetrics());
+    } else {
+      this._syncHudTopMetrics();
+    }
+  }
+
+  updateTopHUD({
+    clinicalCase,
+    step,
+    coins,
+    xp,
+    rank,
+    difficulty = 'free',
+    streak = 0,
+    labCoat = false,
+    activeWing = 'tc',
+    mriState = null,
+    mriMissionStep = 1,
+  }) {
     this.root.querySelector('#hudCoins').textContent = String(coins);
     this.root.querySelector('#hudXp').textContent = String(xp);
     this.root.querySelector('#hudRank').textContent = rank;
@@ -1662,29 +1885,16 @@ export class SimHUD {
     const titleEl = this.root.querySelector('#hudCaseTitle');
     const modeBadge = this.root.querySelector('#hudModeBadge');
     const streakBadge = this.root.querySelector('#hudStreakBadge');
-    const ctSteps = this.root.querySelector('#hudMissionSteps');
-    const mriSteps = this.root.querySelector('#hudMriSteps');
-
-    if (this.leftCard) this.leftCard.classList.toggle('is-mri', isRM);
-    if (ctSteps) ctSteps.classList.toggle('hidden', isRM);
-    if (mriSteps) mriSteps.classList.toggle('hidden', !isRM);
+    this.setActiveWing(activeWing);
 
     if (isRM) {
       const mriDetail = mriState?.statusText || mriState?.region || 'Resonancia Magnética';
-      titleEl.textContent = `🧲 Modo RM 3.0T — ${mriDetail}`;
-      modeBadge.textContent = '🧲 3.0T · B0 Activo';
+      const stepNum = mriMissionStep === 2 ? 2 : 1;
+      titleEl.textContent = `🧲 RM 3.0T — Paso ${stepNum}/2 · ${mriDetail}`;
+      modeBadge.textContent = stepNum === 2 ? '🧠 Zona III · Planificador' : '🧲 Zona IV · PosiCoil 3D';
       modeBadge.className = 'mode-badge mode-mri';
       streakBadge.classList.add('hidden');
-      const bPosi = this.root.querySelector('#btnHudOpenPosicoil');
-      const bPlan = this.root.querySelector('#btnHudOpenPlanificador');
-      if (bPosi) {
-        bPosi.classList.toggle('active', this._mriActiveTab === 'posicoil');
-        bPosi.classList.toggle('done', !!mriState?.posicoilReady);
-      }
-      if (bPlan) {
-        bPlan.classList.toggle('active', this._mriActiveTab === 'planificador');
-        bPlan.classList.toggle('done', !!mriState?.planificadorReady);
-      }
+      this.setMRIMissionStep(stepNum, mriState);
     } else {
       titleEl.textContent = `Caso ${clinicalCase.index}/${CT_CASES.length}: ${clinicalCase.title}`;
       const mode = getModeInfo(difficulty);
@@ -1703,22 +1913,59 @@ export class SimHUD {
     }
 
     this.setLabCoatState(labCoat);
+    this._scheduleHudTopSync();
   }
 
   setLabCoatState(enabled) {
+    const on = !!enabled;
     const btn = this.root.querySelector('#btnToggleCoat');
-    if (!btn) return;
-    btn.classList.toggle('active', !!enabled);
-    btn.textContent = enabled ? '🥼 Bata: ON' : '🥼 Bata';
+    if (btn) {
+      btn.classList.toggle('active', on);
+      btn.textContent = on ? '🥼 Bata: ON' : '🥼 Bata';
+    }
+    const hubBtn = this.serviceHubModal?.querySelector('#btnHubToggleCoat');
+    if (hubBtn) {
+      hubBtn.classList.toggle('active', on);
+      hubBtn.textContent = on ? '🥼 Bata: ON' : '🥼 Bata';
+    }
+  }
+
+  setTopBarVisible(visible) {
+    const show = !!visible;
+    if (this.topBar) {
+      this.topBar.classList.toggle('hidden', !show);
+    }
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.toggle('in-service-hub', !show);
+    }
+    if (show) {
+      this._scheduleHudTopSync();
+    }
+  }
+
+  setMRIMissionStep(step, mriState = null) {
+    const s = step === 2 ? 2 : 1;
+    const b1 = this.root.querySelector('#btnHudMriStep1');
+    const b2 = this.root.querySelector('#btnHudMriStep2');
+    if (b1) {
+      b1.classList.toggle('active', s === 1);
+      b1.classList.toggle('done', s === 2 || !!mriState?.posicoilReady);
+    }
+    if (b2) {
+      b2.classList.toggle('active', s === 2);
+      b2.classList.toggle('done', !!mriState?.planificadorReady);
+    }
   }
 
   updateTimer(seconds, visible) {
     const pill = this.root.querySelector('#hudTimerPill');
     const val = this.root.querySelector('#hudTimerVal');
     if (!pill || !val) return;
+    const wasVisible = !pill.classList.contains('hidden');
     if (!visible) {
       pill.classList.add('hidden');
       this._lastTimerSec = null;
+      if (wasVisible) this._scheduleHudTopSync();
       return;
     }
     pill.classList.remove('hidden');
@@ -1729,6 +1976,7 @@ export class SimHUD {
       pill.classList.toggle('timer-danger', whole <= 15);
       pill.classList.toggle('timer-warn', whole > 15 && whole <= 30);
     }
+    if (!wasVisible) this._scheduleHudTopSync();
   }
 
   showPrompt(text) {
@@ -1755,6 +2003,7 @@ export class SimHUD {
   }
 
   hideAllPanels() {
+    if (this.serviceHubModal) this.serviceHubModal.classList.add('hidden');
     this.orderModal.classList.add('hidden');
     this.gantryPanel.classList.add('hidden');
     this.consoleModal.classList.add('hidden');
@@ -1769,15 +2018,176 @@ export class SimHUD {
   setActiveWing(wing) {
     const key = String(wing || 'tc').toLowerCase() === 'rm' ? 'rm' : 'tc';
     const isRM = key === 'rm';
-    const btnTC = this.root.querySelector('#btnWingTC');
-    const btnRM = this.root.querySelector('#btnWingRM');
-    if (btnTC) btnTC.classList.toggle('active', !isRM);
-    if (btnRM) btnRM.classList.toggle('active', isRM);
+    const worldPill = this.root.querySelector('#hudWorldPill');
+    if (worldPill) {
+      worldPill.textContent = isRM ? '🧲 MUNDO RM 3.0T' : '☢️ MUNDO TC';
+      worldPill.classList.toggle('rm', isRM);
+      worldPill.classList.toggle('tc', !isRM);
+    }
     if (this.leftCard) this.leftCard.classList.toggle('is-mri', isRM);
     const ctSteps = this.root.querySelector('#hudMissionSteps');
     const mriSteps = this.root.querySelector('#hudMriSteps');
     if (ctSteps) ctSteps.classList.toggle('hidden', isRM);
     if (mriSteps) mriSteps.classList.toggle('hidden', !isRM);
+    const casesBtn = this.root.querySelector('#btnOpenCases');
+    if (casesBtn) {
+      casesBtn.title = isRM
+        ? 'Volver al listado RIS de Servicio (25 casos)'
+        : 'Casos clínicos TC y modo de guardia';
+    }
+    this._scheduleHudTopSync();
+  }
+
+  showServiceHub(state) {
+    this.hideAllPanels();
+    this.setTopBarVisible(false);
+    this.showPrompt(null);
+    this.setXRayBanner(false);
+    this.syncServiceHub(state);
+    this.serviceHubModal.classList.remove('hidden');
+  }
+
+  syncServiceHub(state = {}) {
+    if (!this.serviceHubModal) return;
+    this._lastHubState = state;
+    const saveData = state.save?.data || state.save || {};
+    const worklist = Array.isArray(state.worklist) && state.worklist.length > 0
+      ? state.worklist
+      : buildServiceWorklist(CT_CASES, MRI_CASES, MRI_PLAN_CASES);
+    const filterKey = state.filter || this._hubFilter || 'all';
+    this._hubFilter = filterKey;
+
+    const counts = getWorklistCounts(worklist, saveData);
+    const nextItem = state.nextItem || getNextWorklistItem(worklist, saveData);
+    const allCompleted = counts.pending === 0 && counts.total > 0;
+
+    // Header stats
+    const rankEl = this.serviceHubModal.querySelector('#hubRank');
+    const xpEl = this.serviceHubModal.querySelector('#hubXp');
+    const coinsEl = this.serviceHubModal.querySelector('#hubCoins');
+    const progEl = this.serviceHubModal.querySelector('#hubProgressSummary');
+    if (rankEl) rankEl.textContent = String(state.rank || 'Estudiante');
+    if (xpEl) xpEl.textContent = String(state.xp ?? saveData.xp ?? 0);
+    if (coinsEl) coinsEl.textContent = String(state.coins ?? saveData.coins ?? 0);
+    if (progEl) {
+      progEl.textContent = `${counts.completed}/${counts.total} estudios · TC ${counts.tcDone}/${counts.tcTotal} · PosiCoil ${counts.posDone}/${counts.posTotal} · Plan ${counts.planDone}/${counts.planTotal}`;
+    }
+    this.setLabCoatState(Boolean(state.labCoat));
+
+    // Hero card: Siguiente paciente en turno
+    const nextBadge = this.serviceHubModal.querySelector('#hubNextWorldBadge');
+    const nextUrgency = this.serviceHubModal.querySelector('#hubNextUrgency');
+    const nextSubtype = this.serviceHubModal.querySelector('#hubNextSubtype');
+    const nextTitle = this.serviceHubModal.querySelector('#hubNextTitle');
+    const nextPatient = this.serviceHubModal.querySelector('#hubNextPatient');
+    const nextSummary = this.serviceHubModal.querySelector('#hubNextSummary');
+    const nextBtn = this.serviceHubModal.querySelector('#btnHubAttendNext');
+    if (nextItem) {
+      const isRM = nextItem.world === 'rm';
+      if (nextBadge) {
+        nextBadge.textContent = isRM ? '🧲 MUNDO RM 3.0T' : '☢️ MUNDO TC';
+        nextBadge.className = `hub-world-badge ${isRM ? 'rm' : 'tc'}`;
+      }
+      if (nextUrgency) nextUrgency.textContent = nextItem.urgency || 'Turno clínico';
+      if (nextSubtype) nextSubtype.textContent = nextItem.subTypeLabel || nextItem.modalityLabel;
+      if (nextTitle) nextTitle.textContent = nextItem.title;
+      if (nextPatient) nextPatient.textContent = `${nextItem.patient}${nextItem.region ? ` · ${nextItem.region}` : ''}`;
+      if (nextSummary) nextSummary.textContent = nextItem.summary || '';
+      if (nextBtn) {
+        nextBtn.textContent = allCompleted
+          ? `🎉 Turno completo — Repasar en ${isRM ? 'Mundo RM 3.0T' : 'Mundo TC'} →`
+          : `▶ Atender en ${isRM ? 'Mundo RM 3.0T' : 'Mundo TC'} →`;
+        nextBtn.className = `btn-primary hub-attend-btn ${isRM ? 'btn-mri-action' : ''}`;
+      }
+    }
+
+    // Shift stats + difficulty selector
+    const shiftEl = this.serviceHubModal.querySelector('#hubShiftStats');
+    if (shiftEl) {
+      shiftEl.textContent = `🏆 Racha: ${state.bestStreak ?? saveData.bestStreak ?? 0}`;
+    }
+    const diffRow = this.serviceHubModal.querySelector('#hubDifficultyRow');
+    if (diffRow) {
+      diffRow.innerHTML = '';
+      const difficulty = state.difficulty || 'free';
+      const modeKeys = DIFFICULTY_MODES ? Object.keys(DIFFICULTY_MODES) : ['free', 'residente', 'urgencia'];
+      for (const mKey of modeKeys) {
+        const info = getModeInfo(mKey);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `hub-diff-btn diff-${mKey}` + (mKey === difficulty ? ' active' : '');
+        btn.innerHTML = `<strong>${info.short}</strong><span>${mKey === 'free' ? 'Sin reloj' : info.desc.split('·')[0].trim()}</span>`;
+        btn.addEventListener('click', () => {
+          this.audio.play('click');
+          this.cb.onSelectDifficulty?.(mKey);
+        });
+        diffRow.appendChild(btn);
+      }
+    }
+
+    // Tabs + counts
+    const tabLabels = {
+      all: `Todos (${counts.total})`,
+      tc: `☢️ TC (${counts.tcDone}/${counts.tcTotal})`,
+      posicoil: `🧲 PosiCoil (${counts.posDone}/${counts.posTotal})`,
+      planificador: `🧠 Planificador (${counts.planDone}/${counts.planTotal})`,
+      pending: `⏳ Pendientes (${counts.pending})`,
+    };
+    this.serviceHubModal.querySelectorAll('#hubWorklistTabs [data-hub-filter]').forEach((tab) => {
+      const k = tab.dataset.hubFilter;
+      if (tabLabels[k]) tab.textContent = tabLabels[k];
+      tab.classList.toggle('active', k === filterKey);
+    });
+
+    // Worklist rows
+    const listEl = this.serviceHubModal.querySelector('#hubWorklistList');
+    if (listEl) {
+      const items = filterWorklist(worklist, filterKey, saveData);
+      listEl.innerHTML = '';
+      if (items.length === 0) {
+        listEl.innerHTML = '<div class="hub-worklist-empty">✅ Todos los estudios de esta categoría están completados.</div>';
+      } else {
+        for (const item of items) {
+          const done = isWorklistItemCompleted(item, saveData);
+          const best = getWorklistItemBest(item, saveData);
+          const isNext = nextItem && nextItem.uid === item.uid;
+          const isRM = item.world === 'rm';
+
+          const row = document.createElement('div');
+          row.className = `hub-worklist-row ${isRM ? 'is-rm' : 'is-tc'}${done ? ' is-done' : ''}${isNext ? ' is-next' : ''}`;
+
+          const bestStr = best
+            ? `${'⭐'.repeat(best.stars || 0)} (${best.score})`
+            : (isNext ? '⭐ Siguiente en turno' : 'Pendiente');
+          const nextBadgeHtml = isNext ? '<span class="hub-row-next-tag">TURNO ACTUAL</span>' : '';
+
+          row.innerHTML = `
+            <div class="hub-row-mod">
+              <span class="hub-world-badge ${isRM ? 'rm' : 'tc'}">${item.modalityLabel}</span>
+              <span class="hub-row-sub">${item.subTypeLabel}</span>
+            </div>
+            <div class="hub-row-main">
+              <div class="hub-row-title">${item.title} ${nextBadgeHtml}</div>
+              <div class="hub-row-meta">${item.patient} · ${item.region} · ${item.urgency}</div>
+            </div>
+            <div class="hub-row-right">
+              <span class="hub-row-score ${done ? 'done' : ''}">${bestStr}</span>
+              <button type="button" class="btn-secondary hub-row-go">${isRM ? 'Ir a RM →' : 'Ir a TC →'}</button>
+            </div>
+          `;
+          row.querySelector('.hub-row-go').addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.audio.play('click');
+            this.cb.onDispatchWorklistItem?.(item);
+          });
+          row.addEventListener('click', () => {
+            this.audio.play('click');
+            this.cb.onDispatchWorklistItem?.(item);
+          });
+          listEl.appendChild(row);
+        }
+      }
+    }
   }
 
   setMRITab(tab = 'posicoil') {
