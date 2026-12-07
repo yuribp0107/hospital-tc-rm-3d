@@ -191,7 +191,7 @@ export class Save {
     return null;
   }
 
-  getProgressSummary({ ctTotal = 10, mriPosTotal = 8, mriPlanTotal = 7 } = {}) {
+  getProgressSummary({ ctTotal = 10, mriPosTotal = 8, mriPlanTotal = 13 } = {}) {
     const ctCompleted = Array.isArray(this.data.completed) ? this.data.completed.length : 0;
     const mriPosCompleted = Array.isArray(this.data.mriPosCompleted) ? this.data.mriPosCompleted.length : 0;
     const mriPlanCompleted = Array.isArray(this.data.mriPlanCompleted) ? this.data.mriPlanCompleted.length : 0;

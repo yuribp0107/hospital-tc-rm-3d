@@ -16,6 +16,7 @@ import {
   getPlaneHoverNorm,
   computeCoverageMm,
   renderMRIResultSlice,
+  renderPosiCoilReferencePreview,
   setCustomMRIPlaneImage,
   hasCustomMRIPlaneImage,
   clearCustomMRIPlaneImage,
@@ -28,13 +29,16 @@ import {
   getWorklistItemBest,
   isWorklistItemCompleted,
   getNextWorklistItem,
+  getLinkedPlanCaseId,
 } from '../sim/ServiceWorklist.js';
 import {
   DATASET_ATTRIBUTIONS,
   getCTDatasetInfo,
   getMRIDatasetInfo,
+  getPosiCoilReferenceInfo,
 } from '../sim/MedicalDatasets.js';
 
+const TOTAL_STUDIES = CT_CASES.length + MRI_CASES.length + MRI_PLAN_CASES.length;
 const KV_OPTIONS = [80, 100, 120, 140];
 const SLICE_OPTIONS = [1.0, 1.5, 3.0, 5.0];
 
@@ -248,7 +252,7 @@ export class SimHUD {
         <span class="world-pill tc" id="hudWorldPill">☢️ MUNDO TC</span>
       </div>
       <div class="hud-pill timer-pill hidden" id="hudTimerPill" title="Tiempo restante de guardia">⏱ <span id="hudTimerVal">02:00</span></div>
-      <div class="hud-pill rank-pill" id="hudRankPill" title="Ver Bitácora Clínica (25 casos)" role="button" tabindex="0"><span id="hudRank">Estudiante</span> · <span id="hudXp">0</span> XP</div>
+      <div class="hud-pill rank-pill" id="hudRankPill" title="Ver Bitácora Clínica (${TOTAL_STUDIES} casos)" role="button" tabindex="0"><span id="hudRank">Estudiante</span> · <span id="hudXp">0</span> XP</div>
       <div class="hud-pill coin-pill">🪙 <span id="hudCoins">0</span></div>
       <button type="button" class="hud-btn" id="btnToggleCoat" title="Ponerse o quitarse la bata de tecnólogo">🥼 Bata</button>
       <button type="button" class="hud-btn" id="btnOpenCases" title="Casos clínicos y modo de guardia">📋 Casos</button>
@@ -281,13 +285,13 @@ export class SimHUD {
           <div>
             <div class="header-tags">
               <span class="panel-kicker">SISTEMA DE INFORMACIÓN RADIOLÓGICA · RIS</span>
-              <span class="tag-clinical" id="hubProgressSummary">0/25 estudios</span>
+              <span class="tag-clinical" id="hubProgressSummary">0/${TOTAL_STUDIES} estudios</span>
             </div>
             <h1>🏥 Servicio de Imagenología Hospitalaria</h1>
             <p class="sub">Atiende pacientes por orden de llegada o ingresa directamente a Mundo TC o Mundo RM 3.0T.</p>
           </div>
           <div class="service-hub-tools">
-            <div class="hud-pill rank-pill" id="hubRankPill" title="Ver Bitácora Clínica (25 casos)" role="button" tabindex="0"><span id="hubRank">Estudiante</span> · <span id="hubXp">0</span> XP</div>
+            <div class="hud-pill rank-pill" id="hubRankPill" title="Ver Bitácora Clínica (${TOTAL_STUDIES} casos)" role="button" tabindex="0"><span id="hubRank">Estudiante</span> · <span id="hubXp">0</span> XP</div>
             <div class="hud-pill coin-pill">🪙 <span id="hubCoins">0</span></div>
             <button type="button" class="hud-btn" id="btnHubToggleCoat" title="Ponerse o quitarse la bata de tecnólogo">🥼 Bata</button>
             <button type="button" class="hud-btn" id="btnHubOpenPlugins" title="Gestor de Plugins UI (P)">🧩</button>
@@ -346,15 +350,15 @@ export class SimHUD {
           <div class="hub-worklist-section">
             <div class="hub-worklist-head">
               <div>
-                <strong>📋 Lista de Trabajo del Servicio (25 exámenes)</strong>
+                <strong>📋 Lista de Trabajo del Servicio (${TOTAL_STUDIES} exámenes)</strong>
                 <span class="sub">Haz clic en cualquier paciente para ir directo a su sala y estación</span>
               </div>
               <div class="hub-worklist-tabs" id="hubWorklistTabs" role="tablist">
-                <button type="button" class="hub-tab active" data-hub-filter="all">Todos (25)</button>
-                <button type="button" class="hub-tab" data-hub-filter="tc">☢️ TC (10)</button>
-                <button type="button" class="hub-tab" data-hub-filter="posicoil">🧲 PosiCoil RM (8)</button>
-                <button type="button" class="hub-tab" data-hub-filter="planificador">🧠 Planificador RM (7)</button>
-                <button type="button" class="hub-tab" data-hub-filter="pending">⏳ Pendientes (25)</button>
+                <button type="button" class="hub-tab active" data-hub-filter="all">Todos (${TOTAL_STUDIES})</button>
+                <button type="button" class="hub-tab" data-hub-filter="tc">☢️ TC (${CT_CASES.length})</button>
+                <button type="button" class="hub-tab" data-hub-filter="posicoil">🧲 PosiCoil RM (${MRI_CASES.length})</button>
+                <button type="button" class="hub-tab" data-hub-filter="planificador">🧠 Planificador RM (${MRI_PLAN_CASES.length})</button>
+                <button type="button" class="hub-tab" data-hub-filter="pending">⏳ Pendientes (${TOTAL_STUDIES})</button>
               </div>
             </div>
             <div class="hub-worklist-list" id="hubWorklistList"></div>
@@ -699,7 +703,7 @@ export class SimHUD {
                2) En <b>Mundo TC</b>: revisa la <b>Orden</b> en Recepción, posiciona al paciente en el <b>Escáner TC</b>, ajusta <b>kV, mAs, Pitch, Contraste IV</b> cuidando el principio <b>ALARA</b> en la <b>Consola</b>, adquiere Topograma y dispara RX.<br>
                3) En <b>Mundo RM 3.0T</b>: completa el flujo guiado — <b>Paso 1: PosiCoil 3D</b> en Zona IV (bobinas RF y seguridad) → <b>Paso 2: Planificador Triplanar RM 3.0T</b> en Zona III.<br>
                4) Usa los casilleros o el botón <b>🥼 Bata</b> para equipar tu bata, y <b>🏥 Servicio</b> arriba a la derecha para volver al listado RIS y cambiar de modalidad.<br>
-               5) Tu progreso por los <b>25 estudios</b> (10 TC · 8 PosiCoil · 7 Planificador) queda registrado en la <b>Bitácora Clínica</b>.</p>
+               5) Tu progreso por los <b>${TOTAL_STUDIES} estudios</b> (${CT_CASES.length} TC · ${MRI_CASES.length} PosiCoil · ${MRI_PLAN_CASES.length} Planificador) queda registrado en la <b>Bitácora Clínica</b>.</p>
           </div>
           <div class="info-box">
             <strong>Controles PC:</strong>
@@ -852,6 +856,14 @@ export class SimHUD {
           </div>
           <button type="button" class="close-btn" data-close="1">✕</button>
         </div>
+        <div class="mri-pos-ref-strip" id="mriResRefStrip">
+          <canvas id="mriResRefCanvas" width="120" height="120"></canvas>
+          <div class="mri-pos-ref-meta">
+            <strong id="mriResRefTitle">Vista previa diagnóstica RM 3.0T</strong>
+            <span id="mriResRefSource">🗄️ Base médica abierta</span>
+            <small id="mriResRefLinked">Protocolo vinculado: Planificador RM</small>
+          </div>
+        </div>
         <div class="feedback-list" id="mriResFeedbackList"></div>
         <div class="modal-footer">
           <button type="button" class="btn-secondary" id="btnMriResService">🏥 Servicio</button>
@@ -871,6 +883,7 @@ export class SimHUD {
           <div>
             <div class="header-tags">
               <span class="panel-kicker">ZONA III · PLANIFICADOR TRIPLANAR RM 3.0T</span>
+              <span class="tag-anatomy" id="mriPlanAnatomyBadge">ENCÉFALO</span>
               <span class="tag-clinical" id="mriPlanPlaneBadge">PLANO AXIAL</span>
               <span class="dataset-provenance-pill" id="mriDatasetBadge">🗄️ Base real · MNI152</span>
             </div>
@@ -977,7 +990,7 @@ export class SimHUD {
           <div class="mri-plan-card">
             <div class="mri-plan-sliders">
               <div class="ctrl-group">
-                <div class="slider-head"><span>Ang. Sagital (AC-PC)</span><strong id="valMriSagAng">0°</strong></div>
+                <div class="slider-head"><span>Ang. Sagital</span><strong id="valMriSagAng">0°</strong></div>
                 <input type="range" id="rngMriSagAng" min="-45" max="45" step="1" value="0">
               </div>
               <div class="ctrl-group">
@@ -2048,7 +2061,7 @@ export class SimHUD {
     const casesBtn = this.root.querySelector('#btnOpenCases');
     if (casesBtn) {
       casesBtn.title = isRM
-        ? 'Volver al listado RIS de Servicio (25 casos)'
+        ? `Volver al listado RIS de Servicio (${TOTAL_STUDIES} casos)`
         : 'Casos clínicos TC y modo de guardia';
     }
     this._scheduleHudTopSync();
@@ -2759,6 +2772,7 @@ export class SimHUD {
 
   showMRIResultsModal(mriCase, evalRes) {
     this.hideAllPanels();
+    this._lastMRIPosiCoilCase = mriCase;
     this.mriResultsModal.querySelector('#mriResStars').textContent =
       '⭐'.repeat(evalRes.stars) + '☆'.repeat(3 - evalRes.stars);
     this.mriResultsModal.querySelector('#mriResTitle').textContent =
@@ -2767,6 +2781,23 @@ export class SimHUD {
           : 'Requiere Ajustes de Bobina / Isocentro';
     this.mriResultsModal.querySelector('#mriResScoreLine').textContent =
       `${mriCase.title} · Puntuación: ${evalRes.score}/1000 · +${evalRes.coinsEarned} 🪙 · +${evalRes.xpEarned} XP`;
+
+    const ref = getPosiCoilReferenceInfo(mriCase?.id);
+    const linkedId = getLinkedPlanCaseId(mriCase?.id);
+    const linkedPlan = MRI_PLAN_CASES.find((p) => p.id === linkedId) || MRI_PLAN_CASES[0];
+
+    renderPosiCoilReferencePreview(this.mriResultsModal.querySelector('#mriResRefCanvas'), mriCase);
+    const refTitleEl = this.mriResultsModal.querySelector('#mriResRefTitle');
+    if (refTitleEl) refTitleEl.textContent = ref.previewLabel;
+    const refSrcEl = this.mriResultsModal.querySelector('#mriResRefSource');
+    if (refSrcEl) refSrcEl.textContent = `🗄️ Base real · ${ref.source} (${ref.license})`;
+    const refLinkedEl = this.mriResultsModal.querySelector('#mriResRefLinked');
+    if (refLinkedEl) refLinkedEl.textContent = `Protocolo vinculado: ${linkedPlan.title}`;
+
+    const continueBtn = this.mriResultsModal.querySelector('#btnMriResContinuePlan');
+    if (continueBtn) {
+      continueBtn.textContent = `🧠 Paso 2: Planificar ${linkedPlan.anatomyLabel || 'RM'} →`;
+    }
 
     const list = this.mriResultsModal.querySelector('#mriResFeedbackList');
     list.innerHTML = (evalRes.items || []).map((it) => `
@@ -2777,6 +2808,16 @@ export class SimHUD {
     `).join('');
 
     this.mriResultsModal.classList.remove('hidden');
+  }
+
+  refreshPosiCoilReferenceCanvas() {
+    if (!this.mriResultsModal || this.mriResultsModal.classList.contains('hidden') || !this._lastMRIPosiCoilCase) {
+      return;
+    }
+    renderPosiCoilReferencePreview(
+      this.mriResultsModal.querySelector('#mriResRefCanvas'),
+      this._lastMRIPosiCoilCase
+    );
   }
 
   showMRIPlannerModal(planCase, planState) {
@@ -2798,6 +2839,10 @@ export class SimHUD {
     this.mriConsoleModal.querySelector('#mriPlanCasePatient').textContent = `${planCase.patient} · ${planCase.urgency}`;
     this.mriConsoleModal.querySelector('#mriPlanCaseCounter').textContent = `Caso ${planCase.index}/${MRI_PLAN_CASES.length}`;
     this.mriConsoleModal.querySelector('#mriPlanPlaneBadge').textContent = `PLANO ${planState.planeMode}`;
+    const anatBadge = this.mriConsoleModal.querySelector('#mriPlanAnatomyBadge');
+    if (anatBadge) {
+      anatBadge.textContent = planCase.anatomyLabel || 'ENCÉFALO';
+    }
     const mriDsBadge = this.mriConsoleModal.querySelector('#mriDatasetBadge');
     if (mriDsBadge) {
       const ds = getMRIDatasetInfo(planCase, planState.sequenceType);

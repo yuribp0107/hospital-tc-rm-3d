@@ -294,9 +294,11 @@ export function createProgressTrackerPlugin() {
     renderList(save);
   }
 
+  const totalStudies = CT_CASES.length + MRI_CASES.length + MRI_PLAN_CASES.length;
+
   return {
     id: 'progress-tracker',
-    name: 'Bitácora Clínica (25 Casos)',
+    name: `Bitácora Clínica (${totalStudies} Casos)`,
     icon: '📊',
     description: 'Dominio unificado TC + RM, progreso de rango y exportación.',
     defaultEnabled: true,
@@ -318,7 +320,7 @@ export function createProgressTrackerPlugin() {
           <div class="modal-header">
             <div>
               <span class="tag-clinical">BITÁCORA CLÍNICA UNIFICADA</span>
-              <h2 id="uipProgTitle">📊 Dominio Clínico (25 Casos)</h2>
+              <h2 id="uipProgTitle">📊 Dominio Clínico (${totalStudies} Casos)</h2>
               <p class="sub">Haz clic en cualquier protocolo TC o RM para iniciar directamente.</p>
             </div>
             <button type="button" class="close-btn" id="uipProgCloseX" aria-label="Cerrar bitácora">✕</button>

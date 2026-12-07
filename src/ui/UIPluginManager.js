@@ -268,7 +268,7 @@ export class UIPluginManager {
         </button>
         <button type="button" class="btn-secondary plugins-preset-btn" data-uip-preset="progress">
           <span>📊 Progreso clínico</span>
-          <small>25 casos</small>
+          <small>31 casos</small>
         </button>
       </div>
     `;

@@ -2,9 +2,12 @@
 import {
   MRI_LOCALIZER_META,
   MRI_RESULT_ATLAS_META,
+  MRI_BODY_RESULT_ATLAS_META,
+  MRI_ANATOMY_DATASETS,
   getMRILocalizerFrameRect,
   getMRIResultFrameRect,
   getMRIDatasetInfo,
+  getPosiCoilReferenceInfo,
 } from './MedicalDatasets.js';
 
 export const LOCALIZER_SLICE_COUNT = 21;
@@ -14,9 +17,12 @@ export const DEFAULT_WINDOW_WIDTH = 80;
 export const DEFAULT_WINDOW_LEVEL = 50;
 
 const CUSTOM_PLANE_IMAGES = { SAG: null, COR: null, AX: null };
-const BUILTIN_PLANE_SHEETS = { SAG: null, COR: null, AX: null };
-let BUILTIN_RESULT_ATLAS = null;
-let _mriDatasetsPreloaded = false;
+const BUILTIN_ANATOMY_SHEETS = {};
+const BUILTIN_RESULT_ATLASES = { brain: null, body: null };
+const _preloadedAnatomies = new Set();
+const _onLoadListeners = new Set();
+const _pendingImages = new Set();
+let _atlasesPreloaded = false;
 
 function normalizePlaneKey(plane) {
   const key = String(plane || '').toUpperCase();
@@ -40,34 +46,85 @@ export function hasCustomMRIPlaneImage(plane) {
   return Boolean(getCustomMRIPlaneImage(plane));
 }
 
-export function hasBuiltinMRIPlaneDataset(plane) {
+export function hasBuiltinMRIPlaneDataset(plane, anatomy = 'brain') {
   const key = normalizePlaneKey(plane);
-  return Boolean(key && BUILTIN_PLANE_SHEETS[key]);
+  const anatKey = MRI_ANATOMY_DATASETS[anatomy] ? anatomy : 'brain';
+  return Boolean(key && BUILTIN_ANATOMY_SHEETS[anatKey]?.[key]);
 }
 
-export function hasBuiltinMRIResultAtlas() {
-  return Boolean(BUILTIN_RESULT_ATLAS);
+export function hasBuiltinMRIResultAtlas(anatomy = 'brain') {
+  const anatKey = MRI_ANATOMY_DATASETS[anatomy] ? anatomy : 'brain';
+  const atlasKey = MRI_ANATOMY_DATASETS[anatKey]?.atlasKey || 'brain';
+  return Boolean(BUILTIN_RESULT_ATLASES[atlasKey]);
+}
+
+function notifyMRIListeners(kind, detail, anatKey) {
+  for (const fn of _onLoadListeners) {
+    try {
+      fn(kind, detail, anatKey);
+    } catch (_) {
+      // Ignore transient listener errors
+    }
+  }
+}
+
+export function preloadMRIDatasetForAnatomy(anatomy = 'brain', onLoad) {
+  if (typeof Image === 'undefined') return;
+  if (typeof onLoad === 'function') {
+    _onLoadListeners.add(onLoad);
+  }
+  const anatKey = MRI_ANATOMY_DATASETS[anatomy] ? anatomy : 'brain';
+  const anatMeta = MRI_ANATOMY_DATASETS[anatKey];
+
+  if (!_preloadedAnatomies.has(anatKey)) {
+    _preloadedAnatomies.add(anatKey);
+    BUILTIN_ANATOMY_SHEETS[anatKey] = BUILTIN_ANATOMY_SHEETS[anatKey] || { SAG: null, COR: null, AX: null };
+    for (const [plane, src] of Object.entries(anatMeta.sheets || {})) {
+      const img = new Image();
+      _pendingImages.add(img);
+      img.onload = () => {
+        _pendingImages.delete(img);
+        BUILTIN_ANATOMY_SHEETS[anatKey][plane] = img;
+        notifyMRIListeners('localizer', plane, anatKey);
+      };
+      img.onerror = () => {
+        _pendingImages.delete(img);
+        _preloadedAnatomies.delete(anatKey);
+      };
+      img.src = src;
+    }
+  }
+
+  if (!_atlasesPreloaded) {
+    _atlasesPreloaded = true;
+    const atlasEntries = [
+      ['brain', MRI_RESULT_ATLAS_META.src],
+      ['body', MRI_BODY_RESULT_ATLAS_META.src],
+    ];
+    for (const [atlasKey, src] of atlasEntries) {
+      const atlasImg = new Image();
+      _pendingImages.add(atlasImg);
+      atlasImg.onload = () => {
+        _pendingImages.delete(atlasImg);
+        BUILTIN_RESULT_ATLASES[atlasKey] = atlasImg;
+        notifyMRIListeners('atlas', atlasKey, anatKey);
+      };
+      atlasImg.onerror = () => {
+        _pendingImages.delete(atlasImg);
+        _atlasesPreloaded = false;
+      };
+      atlasImg.src = src;
+    }
+  }
 }
 
 export function preloadDefaultMRIDatasets(onLoad) {
-  if (_mriDatasetsPreloaded || typeof Image === 'undefined') return;
-  _mriDatasetsPreloaded = true;
-
-  for (const [plane, src] of Object.entries(MRI_LOCALIZER_META.sheets)) {
-    const img = new Image();
-    img.onload = () => {
-      BUILTIN_PLANE_SHEETS[plane] = img;
-      onLoad?.('localizer', plane);
-    };
-    img.src = src;
+  if (typeof onLoad === 'function') {
+    _onLoadListeners.add(onLoad);
   }
-
-  const atlasImg = new Image();
-  atlasImg.onload = () => {
-    BUILTIN_RESULT_ATLAS = atlasImg;
-    onLoad?.('atlas', null);
-  };
-  atlasImg.src = MRI_RESULT_ATLAS_META.src;
+  for (const anatKey of Object.keys(MRI_ANATOMY_DATASETS)) {
+    preloadMRIDatasetForAnatomy(anatKey, onLoad);
+  }
 }
 
 export function clearCustomMRIPlaneImage(plane) {
@@ -87,6 +144,8 @@ export const MRI_PLAN_CASES = [
   {
     id: 'plan_01',
     index: 1,
+    anatomy: 'brain',
+    anatomyLabel: 'ENCÉFALO',
     title: 'Cerebro Axial Estándar (Línea AC-PC)',
     urgency: 'Control Ambulatorio',
     patient: 'Roberto Gómez, 64 años',
@@ -109,6 +168,8 @@ export const MRI_PLAN_CASES = [
   {
     id: 'plan_02',
     index: 2,
+    anatomy: 'brain',
+    anatomyLabel: 'ENCÉFALO',
     title: 'Epilepsia: Coronal Oblicuo de Hipocampos',
     urgency: 'Estudio Especializado',
     patient: 'Camila Rojas, 24 años',
@@ -131,6 +192,8 @@ export const MRI_PLAN_CASES = [
   {
     id: 'plan_03',
     index: 3,
+    anatomy: 'brain',
+    anatomyLabel: 'ENCÉFALO',
     title: 'Sagital Estricto de Línea Media y Acueducto',
     urgency: 'Control Pediátrico',
     patient: 'Martín Soto, 9 años',
@@ -153,6 +216,8 @@ export const MRI_PLAN_CASES = [
   {
     id: 'plan_04',
     index: 4,
+    anatomy: 'brain',
+    anatomyLabel: 'ENCÉFALO',
     title: 'Silla Turca e Hipófisis Alta Resolución',
     urgency: 'Endocrinología RM 3.0T',
     patient: 'Valentina Muñoz, 36 años',
@@ -175,6 +240,8 @@ export const MRI_PLAN_CASES = [
   {
     id: 'plan_05',
     index: 5,
+    anatomy: 'brain',
+    anatomyLabel: 'ENCÉFALO',
     title: 'Conductos Auditivos Internos (CAI)',
     urgency: 'Otorrinolaringología',
     patient: 'Héctor Valdés, 58 años',
@@ -197,6 +264,8 @@ export const MRI_PLAN_CASES = [
   {
     id: 'plan_06',
     index: 6,
+    anatomy: 'brain',
+    anatomyLabel: 'ENCÉFALO',
     title: 'Código ACV Hiperagudo (Alta Velocidad)',
     urgency: 'Urgencia Neurológica',
     patient: 'Elena Contreras, 72 años',
@@ -219,6 +288,8 @@ export const MRI_PLAN_CASES = [
   {
     id: 'plan_07',
     index: 7,
+    anatomy: 'brain',
+    anatomyLabel: 'ENCÉFALO',
     title: 'Órbitas y Nervios Ópticos Focalizado',
     urgency: 'Neuro-Oftalmología',
     patient: 'Diego Paredes, 31 años',
@@ -237,6 +308,150 @@ export const MRI_PLAN_CASES = [
     sequenceType: 'STIR',
     recommendedPhaseAxis: 'RL',
     landmarkType: 'orbit',
+  },
+  {
+    id: 'plan_08',
+    index: 8,
+    anatomy: 'knee',
+    anatomyLabel: 'RODILLA',
+    title: 'Rodilla Sagital Oblicuo (LCA y Meniscos)',
+    urgency: 'Traumatología Deportiva',
+    patient: 'Matías Rojas, 26 años',
+    note: 'Trauma deportivo en valgo con inestabilidad anterior. Angular el bloque sagital paralelo al borde medial del cóndilo lateral (-12° Axial) cubriendo ambos meniscos.',
+    targetHint: 'Sagital Oblicuo LCA (-12° Ax, 0° Cor) · Fase A↔P · 24 cortes de 3.0 mm (gap 0.3 mm)',
+    planeMode: 'SAGITTAL',
+    targetSagAngleDeg: 0,
+    targetCorAngleDeg: 0,
+    targetAxAngleDeg: -12,
+    targetCenter: { x: 0.5, y: 0.5, z: 0.5 },
+    fovXMm: 160,
+    fovYMm: 160,
+    slicesCount: 24,
+    sliceMm: 3.0,
+    sliceGapMm: 0.3,
+    sequenceType: 'STIR',
+    recommendedPhaseAxis: 'AP',
+    landmarkType: 'acl',
+  },
+  {
+    id: 'plan_09',
+    index: 9,
+    anatomy: 'cervical',
+    anatomyLabel: 'CERVICAL',
+    title: 'Columna Cervical Sagital T2 (Médula C1–T1)',
+    urgency: 'Neurocirugía Raquis',
+    patient: 'Andrea Fuentes, 52 años',
+    note: 'Cervicobraquialgia bilateral con sospecha de mielopatía espondilótica. Alinear cortes sagitales estrictos sobre el canal raquídeo de C1 a T1 sin rotación.',
+    targetHint: 'Sagital estricto canal raquídeo (0° Cor/Ax) · Fase A↔P · 16 cortes de 3.0 mm (gap 0.5 mm)',
+    planeMode: 'SAGITTAL',
+    targetSagAngleDeg: 0,
+    targetCorAngleDeg: 0,
+    targetAxAngleDeg: 0,
+    targetCenter: { x: 0.5, y: 0.5, z: 0.5 },
+    fovXMm: 240,
+    fovYMm: 220,
+    slicesCount: 16,
+    sliceMm: 3.0,
+    sliceGapMm: 0.5,
+    sequenceType: 'T2 TSE',
+    recommendedPhaseAxis: 'AP',
+    landmarkType: 'cspine',
+  },
+  {
+    id: 'plan_10',
+    index: 10,
+    anatomy: 'shoulder',
+    anatomyLabel: 'HOMBRO',
+    title: 'Hombro Coronal Oblicuo (Tendón Supraespinoso)',
+    urgency: 'Ortopedia Manguito Rotador',
+    patient: 'Lucía Ramírez, 41 años',
+    note: 'Síndrome de pinzamiento subacromial crónico. Angular plano coronal paralelo al eje del tendón supraespinoso (+25° Axial) desde subescapular hasta infraespinoso.',
+    targetHint: 'Coronal Oblicuo Supraespinoso (+25° Ax) · Fase R↔L · 18 cortes de 3.0 mm (gap 0.5 mm)',
+    planeMode: 'CORONAL',
+    targetSagAngleDeg: 0,
+    targetCorAngleDeg: 0,
+    targetAxAngleDeg: 25,
+    targetCenter: { x: 0.5, y: 0.48, z: 0.5 },
+    fovXMm: 160,
+    fovYMm: 160,
+    slicesCount: 18,
+    sliceMm: 3.0,
+    sliceGapMm: 0.5,
+    sequenceType: 'STIR',
+    recommendedPhaseAxis: 'RL',
+    landmarkType: 'supraspinatus',
+  },
+  {
+    id: 'plan_11',
+    index: 11,
+    anatomy: 'abdomen',
+    anatomyLabel: 'ABDOMEN / PELVIS',
+    title: 'Abdomen y Pelvis Coronal (Entero-RM)',
+    urgency: 'Gastroenterología / Pelvis',
+    patient: 'Patricia Salazar, 48 años',
+    note: 'Estudio multiparamétrico abdomino-pélvico con FOV amplio. Cubrir completamente desde pared abdominal anterior hasta musculatura glútea evitando aliasing lateral.',
+    targetHint: 'Coronal estricto abdomino-pélvico (0°) · Fase R↔L · 26 cortes de 5.0 mm (gap 1.0 mm)',
+    planeMode: 'CORONAL',
+    targetSagAngleDeg: 0,
+    targetCorAngleDeg: 0,
+    targetAxAngleDeg: 0,
+    targetCenter: { x: 0.5, y: 0.5, z: 0.5 },
+    fovXMm: 260,
+    fovYMm: 240,
+    slicesCount: 26,
+    sliceMm: 5.0,
+    sliceGapMm: 1.0,
+    sequenceType: 'T2 TSE',
+    recommendedPhaseAxis: 'RL',
+    landmarkType: 'abdomen',
+  },
+  {
+    id: 'plan_12',
+    index: 12,
+    anatomy: 'cardiac',
+    anatomyLabel: 'CARDIO-RM',
+    title: 'Cardio-RM: Plano 4 Cámaras (Eje Largo)',
+    urgency: 'Cardiología 3.0T',
+    patient: 'Carlos Muñoz, 47 años',
+    note: 'Miocardiopatía hipertrófica en estudio. Doble oblicuidad siguiendo el eje largo desde la válvula mitral hasta el ápex ventricular izquierdo (-15° Sag / +18° Cor).',
+    targetHint: 'Doble oblicuo Ápex–Mitral (-15° Sag, +18° Cor) · Fase A↔P · 12 cortes de 6.0 mm',
+    planeMode: 'AXIAL',
+    targetSagAngleDeg: -15,
+    targetCorAngleDeg: 18,
+    targetAxAngleDeg: 0,
+    targetCenter: { x: 0.52, y: 0.48, z: 0.5 },
+    fovXMm: 240,
+    fovYMm: 220,
+    slicesCount: 12,
+    sliceMm: 6.0,
+    sliceGapMm: 1.5,
+    sequenceType: 'T2 TSE',
+    recommendedPhaseAxis: 'AP',
+    landmarkType: 'cardiac',
+  },
+  {
+    id: 'plan_13',
+    index: 13,
+    anatomy: 'wrist',
+    anatomyLabel: 'MUÑECA / CARPO',
+    title: 'Muñeca Coronal Fina (Escafoides y Carpo)',
+    urgency: 'Cirugía de Mano',
+    patient: 'Sofía Castro, 29 años',
+    note: 'Dolor en tabaquera anatómica y sospecha de necrosis avascular del semilunar/escafoides. Cortes coronales finos de 2.0 mm con FOV pequeño centrado en el carpo.',
+    targetHint: 'Coronal Carpo estricto (0°) · Fase R↔L · 16 cortes finos de 2.0 mm (gap 0.2 mm)',
+    planeMode: 'CORONAL',
+    targetSagAngleDeg: 0,
+    targetCorAngleDeg: 0,
+    targetAxAngleDeg: 0,
+    targetCenter: { x: 0.5, y: 0.5, z: 0.5 },
+    fovXMm: 120,
+    fovYMm: 115,
+    slicesCount: 16,
+    sliceMm: 2.0,
+    sliceGapMm: 0.2,
+    sequenceType: 'T1 SE',
+    recommendedPhaseAxis: 'RL',
+    landmarkType: 'carpus',
   },
 ];
 
@@ -739,6 +954,20 @@ function drawMRIAnatomicalGuides(ctx, W, H, plane, planCase) {
   ctx.setLineDash([4, 3]);
   const lt = planCase?.landmarkType || 'acpc';
   const planeMode = planCase?.planeMode || 'AXIAL';
+  const guideLabels = {
+    hippocampus: 'Eje Hipocampo',
+    sella: 'Silla Turca',
+    orbit: 'Nervio Óptico',
+    iac: 'Peñasco/CAI',
+    midline: 'Centro Sagital',
+    acpc: 'Línea AC-PC',
+    acl: 'Lig. Cruzado Ant.',
+    cspine: 'Canal Cervical C1-T1',
+    supraspinatus: 'Tendón Supraespinoso',
+    abdomen: 'Eje Abdomino-Pélvico',
+    cardiac: 'Eje Largo Ápex-Mitral',
+    carpus: 'Eje Carpo-Escafoides',
+  };
 
   if (plane === 'SAG') {
     const angRad = -((planCase?.targetSagAngleDeg || 0) * Math.PI) / 180;
@@ -763,22 +992,49 @@ function drawMRIAnatomicalGuides(ctx, W, H, plane, planCase) {
     ctx.restore();
     ctx.setLineDash([]);
     ctx.font = 'bold 9.5px monospace';
-    const lbl = lt === 'hippocampus'
-      ? 'Eje Hipocampo'
-      : lt === 'sella'
-        ? 'Silla Turca'
-        : lt === 'orbit'
-          ? 'Nervio Óptico'
-          : lt === 'iac'
-            ? 'Peñasco/CAI'
-            : lt === 'midline'
-              ? 'Centro Sagital'
-              : 'Línea AC-PC';
-    ctx.fillText(lbl, Math.max(8, gx - 34), Math.max(28, gy - 10));
+    const lbl = guideLabels[lt] || 'Línea AC-PC';
+    ctx.fillText(lbl, Math.max(8, gx - 42), Math.max(28, gy - 12));
   } else if (plane === 'COR' || plane === 'AX') {
     const gx = (planCase?.targetCenter?.x ?? 0.5) * W;
     const gy = (plane === 'COR' ? (planCase?.targetCenter?.z ?? 0.5) : (planCase?.targetCenter?.y ?? 0.5)) * H;
-    if (lt === 'midline' || planeMode === 'SAGITTAL') {
+    const axTarget = planCase?.targetAxAngleDeg || 0;
+    const corTarget = planCase?.targetCorAngleDeg || 0;
+
+    if (plane === 'AX' && axTarget !== 0) {
+      const angRad = -(axTarget * Math.PI) / 180;
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.rotate(angRad);
+      ctx.beginPath();
+      if (planeMode === 'SAGITTAL') {
+        ctx.moveTo(0, -66);
+        ctx.lineTo(0, 66);
+      } else {
+        ctx.moveTo(-66, 0);
+        ctx.lineTo(66, 0);
+      }
+      ctx.stroke();
+      ctx.restore();
+      ctx.setLineDash([]);
+      ctx.font = 'bold 9.5px monospace';
+      const axLbl = lt === 'acl'
+        ? `Eje LCA (${axTarget}°)`
+        : lt === 'supraspinatus'
+          ? `Supraesp. (+${axTarget}°)`
+          : `${guideLabels[lt] || 'Eje Axial'} (${axTarget > 0 ? '+' : ''}${axTarget}°)`;
+      ctx.fillText(axLbl, Math.max(8, gx - 44), Math.max(28, gy - 14));
+      ctx.setLineDash([4, 3]);
+    } else if (plane === 'COR' && corTarget !== 0) {
+      const angRad = -(corTarget * Math.PI) / 180;
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.rotate(angRad);
+      ctx.beginPath();
+      ctx.moveTo(-66, 0);
+      ctx.lineTo(66, 0);
+      ctx.stroke();
+      ctx.restore();
+    } else if (lt === 'midline' || lt === 'cspine' || planeMode === 'SAGITTAL') {
       ctx.beginPath();
       ctx.moveTo(gx, 26);
       ctx.lineTo(gx, H - 24);
@@ -854,7 +1110,13 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
   ctx.save();
   if ('filter' in ctx) ctx.filter = wl.cssFilter;
   const custom = CUSTOM_PLANE_IMAGES[planeKey];
-  const builtinSheet = BUILTIN_PLANE_SHEETS[planeKey];
+  const anatKey = planCase?.anatomy || 'brain';
+  const builtinSheet = BUILTIN_ANATOMY_SHEETS[anatKey]?.[planeKey] || null;
+  const builtinReady = Boolean(
+    builtinSheet &&
+    (builtinSheet.complete === undefined || builtinSheet.complete) &&
+    (builtinSheet.naturalWidth === undefined || builtinSheet.naturalWidth > 0)
+  );
   if (custom) {
     const padX = 10;
     const padTop = 19;
@@ -870,7 +1132,7 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
     const dy = padTop + (availH - dh) * 0.5;
     ctx.globalAlpha = 0.94;
     ctx.drawImage(custom, dx, dy, dw, dh);
-  } else if (builtinSheet) {
+  } else if (builtinReady) {
     const padX = 10;
     const padTop = 19;
     const padBot = 19;
@@ -882,8 +1144,18 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
     const rect = getMRILocalizerFrameRect(sliceIdx);
     ctx.globalAlpha = 0.96;
     ctx.drawImage(builtinSheet, rect.sx, rect.sy, rect.sw, rect.sh, dx, dy, side, side);
-  } else {
+  } else if (anatKey === 'brain') {
     drawProceduralBrain(ctx, W, H, planeKey, sliceIdx);
+  } else {
+    ctx.fillStyle = '#0b1220';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(24, 34, W - 48, H - 68);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 11px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('Cargando RM real...', W * 0.5, H * 0.5);
+    ctx.textAlign = 'left';
   }
   ctx.restore();
   if ('filter' in ctx) ctx.filter = 'none';
@@ -1043,7 +1315,7 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
   const imaW = ctx.measureText(imaText).width + 8;
   ctx.fillStyle = 'rgba(4, 7, 18, 0.76)';
   ctx.fillRect(4, 21, imaW, 14);
-  ctx.fillStyle = custom ? '#a78bfa' : builtinSheet ? '#67e8f9' : '#94a3b8';
+  ctx.fillStyle = custom ? '#a78bfa' : builtinReady ? '#67e8f9' : '#94a3b8';
   ctx.fillText(imaText, 8, 31);
 
   if (opts?.dragBadge) {
@@ -1229,7 +1501,7 @@ export function evaluateMRIPlanning(planCase, state) {
     ok: angOk,
     detail: angOk
       ? `Inclinación óptima (Sag ${s.sagAngleDeg}° / Cor ${s.corAngleDeg}° / Ax ${s.axAngleDeg}°).`
-      : `Desviación angular (Sag ${s.sagAngleDeg}° vs ${c.targetSagAngleDeg}°, Cor ${s.corAngleDeg}° vs ${c.targetCorAngleDeg}°).`,
+      : `Desviación angular (Sag ${s.sagAngleDeg}° vs ${c.targetSagAngleDeg}°, Cor ${s.corAngleDeg}° vs ${c.targetCorAngleDeg}°, Ax ${s.axAngleDeg}° vs ${c.targetAxAngleDeg}°).`,
   });
 
   // 3. Centrado 3D del bloque (200 pts)
@@ -1308,10 +1580,12 @@ export function renderMRIResultSlice(canvas, planCase, state, evalRes, isIdeal =
     ? 1.0
     : Math.max(0.78, Math.min(1.26, (planCase.fovXMm || 210) / Math.max(120, state?.fovXMm || planCase.fovXMm || 210)));
 
+  const rect = getMRIResultFrameRect(planCase?.id, seq);
+  const atlasImg = BUILTIN_RESULT_ATLASES[rect.atlasKey] || null;
   const useRealAtlas = Boolean(
-    BUILTIN_RESULT_ATLAS &&
-    (BUILTIN_RESULT_ATLAS.complete === undefined || BUILTIN_RESULT_ATLAS.complete) &&
-    (BUILTIN_RESULT_ATLAS.naturalWidth === undefined || BUILTIN_RESULT_ATLAS.naturalWidth > 0)
+    atlasImg &&
+    (atlasImg.complete === undefined || atlasImg.complete) &&
+    (atlasImg.naturalWidth === undefined || atlasImg.naturalWidth > 0)
   );
 
   ctx.save();
@@ -1324,10 +1598,9 @@ export function renderMRIResultSlice(canvas, planCase, state, evalRes, isIdeal =
   if (fovScale !== 1.0) ctx.scale(fovScale, fovScale);
 
   if (useRealAtlas) {
-    const rect = getMRIResultFrameRect(planCase?.id, seq);
     const drawSide = Math.min(W - 18, H - 36);
     const half = drawSide * 0.5;
-    ctx.drawImage(BUILTIN_RESULT_ATLAS, rect.sx, rect.sy, rect.sw, rect.sh, -half, -half, drawSide, drawSide);
+    ctx.drawImage(atlasImg, rect.sx, rect.sy, rect.sw, rect.sh, -half, -half, drawSide, drawSide);
 
     // Artefacto real de solapamiento (wrap-around / aliasing) copiando borde contralateral
     if (!isIdeal && evalRes?.aliasingRisk) {
@@ -1336,12 +1609,12 @@ export function renderMRIResultSlice(canvas, planCase, state, evalRes, isIdeal =
       ctx.save();
       ctx.globalAlpha = 0.58;
       ctx.drawImage(
-        BUILTIN_RESULT_ATLAS,
+        atlasImg,
         rect.sx + rect.sw - stripSrc, rect.sy, stripSrc, rect.sh,
         -half, -half, stripDst, drawSide
       );
       ctx.drawImage(
-        BUILTIN_RESULT_ATLAS,
+        atlasImg,
         rect.sx, rect.sy, stripSrc, rect.sh,
         half - stripDst, -half, stripDst, drawSide
       );
@@ -1410,4 +1683,50 @@ export function renderMRIResultSlice(canvas, planCase, state, evalRes, isIdeal =
     ctx.font = 'bold 8.5px monospace';
     ctx.fillText(dsInfo.resultSource, 8, H - 5);
   }
+}
+
+export function renderPosiCoilReferencePreview(canvas, mriCase) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width;
+  const H = canvas.height;
+  const ref = getPosiCoilReferenceInfo(mriCase?.id);
+  const atlasImg = BUILTIN_RESULT_ATLASES[ref.rect.atlasKey] || null;
+  const ready = Boolean(
+    atlasImg &&
+    (atlasImg.complete === undefined || atlasImg.complete) &&
+    (atlasImg.naturalWidth === undefined || atlasImg.naturalWidth > 0)
+  );
+
+  ctx.fillStyle = '#03060f';
+  ctx.fillRect(0, 0, W, H);
+
+  if (ready) {
+    const padX = 4;
+    const padY = 14;
+    const drawSide = Math.min(W - padX * 2, H - padY * 2);
+    const dx = (W - drawSide) * 0.5;
+    const dy = (H - drawSide) * 0.5;
+    ctx.drawImage(atlasImg, ref.rect.sx, ref.rect.sy, ref.rect.sw, ref.rect.sh, dx, dy, drawSide, drawSide);
+  } else {
+    ctx.strokeStyle = 'rgba(168, 85, 247, 0.35)';
+    ctx.strokeRect(4, 4, W - 8, H - 8);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 10px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('Cargando RM real...', W * 0.5, H * 0.52);
+    ctx.textAlign = 'left';
+  }
+
+  ctx.fillStyle = 'rgba(4, 7, 18, 0.8)';
+  ctx.fillRect(0, 0, W, 15);
+  ctx.fillRect(0, H - 15, W, 15);
+
+  ctx.fillStyle = '#67e8f9';
+  ctx.font = 'bold 9px monospace';
+  ctx.fillText(ref.sequence, 5, 11);
+
+  ctx.fillStyle = '#c4b5fd';
+  ctx.font = 'bold 8.5px monospace';
+  ctx.fillText(ref.anatomyLabel, 5, H - 4);
 }

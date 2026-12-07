@@ -29,6 +29,7 @@ import {
   createInitialMRIPlanState,
   evaluateMRIPlanning,
   preloadDefaultMRIDatasets,
+  preloadMRIDatasetForAnatomy,
 } from './MRIPlannerRenderer.js';
 import { SimHUD } from '../ui/SimHUD.js';
 import { buildServiceWorklist, getNextWorklistItem, getLinkedPlanCaseId } from './ServiceWorklist.js';
@@ -311,12 +312,29 @@ export class SimulatorGame {
       }
     });
 
-    preloadDefaultMRIDatasets((kind) => {
-      if (kind === 'localizer' && this.mode === 'mri-console') {
-        this.hud.syncMRIPlanner(this.currentMRIPlanCase, this.mriPlanState);
-      } else if (kind === 'atlas' && this.mode === 'mri-plan-results') {
+    preloadDefaultMRIDatasets((kind, _detail, loadedAnat) => {
+      this._handleMRIDatasetLoaded(kind, loadedAnat);
+    });
+  }
+
+  _handleMRIDatasetLoaded(kind, loadedAnat) {
+    const plannerVisible = this.mode === 'mri-console'
+      || (this.hud?.mriConsoleModal && !this.hud.mriConsoleModal.classList.contains('hidden'));
+    if (kind === 'localizer' && plannerVisible && (this.currentMRIPlanCase?.anatomy || 'brain') === loadedAnat) {
+      this.hud.syncMRIPlanner(this.currentMRIPlanCase, this.mriPlanState);
+    } else if (kind === 'atlas') {
+      if (this.mode === 'mri-plan-results') {
         this.hud.refreshMRIPlanResultsCanvases?.();
+      } else if (this.mode === 'mri-results') {
+        this.hud.refreshPosiCoilReferenceCanvas?.();
       }
+    }
+  }
+
+  _ensureMRIAnatomyLoaded(anatomy = 'brain') {
+    const targetAnat = anatomy || 'brain';
+    preloadMRIDatasetForAnatomy(targetAnat, (kind, _detail, loadedAnat) => {
+      this._handleMRIDatasetLoaded(kind, loadedAnat);
     });
   }
 
@@ -656,6 +674,7 @@ export class SimulatorGame {
       this.mriPlanCaseIndex = linkedIdx;
       this.mriPlanState = createInitialMRIPlanState(this.currentMRIPlanCase);
     }
+    this._ensureMRIAnatomyLoaded(this.currentMRIPlanCase?.anatomy || 'brain');
     this.mriMissionStep = 2;
     this.room.setMRIMissionStep?.(2);
     this.mriState.region = this.currentMRIPlanCase.title.split('(')[0].trim();
@@ -735,6 +754,7 @@ export class SimulatorGame {
     this.mriPlanCaseIndex = idx;
     this.activeWorklistUid = `plan:${MRI_PLAN_CASES[idx].id}`;
     const c = this.currentMRIPlanCase;
+    this._ensureMRIAnatomyLoaded(c.anatomy || 'brain');
     this.mriPlanState = createInitialMRIPlanState(c);
     this.mriState.region = c.title.split('(')[0].trim();
     this.mriState.sequence = c.sequenceType;
@@ -977,6 +997,9 @@ export class SimulatorGame {
     this._setMRICameraPreset('free');
     this.room.updateMRI?.(this.mriState);
     this.hud.showMRIGantryPanel(this.currentMRICase, this.mriState);
+    this._ensureMRIAnatomyLoaded(
+      MRI_PLAN_CASES.find((p) => p.id === getLinkedPlanCaseId(this.currentMRICase?.id))?.anatomy || 'brain'
+    );
     this._emitPluginEvent('modeChanged');
     this._emitPluginEvent('mriStateChanged');
   }
@@ -988,6 +1011,9 @@ export class SimulatorGame {
       this.mriCaseIndex = ((idxOrDelta % MRI_CASES.length) + MRI_CASES.length) % MRI_CASES.length;
     }
     const c = this.currentMRICase;
+    this._ensureMRIAnatomyLoaded(
+      MRI_PLAN_CASES.find((p) => p.id === getLinkedPlanCaseId(c?.id))?.anatomy || 'brain'
+    );
     const prevReady = this.mriState.planificadorReady;
     this.mriState = {
       ...createInitialMRIState(),
@@ -1068,6 +1094,9 @@ export class SimulatorGame {
     this.mriState.inIsocenter = true;
     this.mriState.scanning = true;
     this.room.updateMRI?.(this.mriState);
+    this._ensureMRIAnatomyLoaded(
+      MRI_PLAN_CASES.find((p) => p.id === getLinkedPlanCaseId(this.currentMRICase?.id))?.anatomy || 'brain'
+    );
     this._emitPluginEvent('modeChanged');
     this._emitPluginEvent('mriStateChanged');
     this.audio.play('beep');
@@ -1132,6 +1161,7 @@ export class SimulatorGame {
     this._aimCameraForMRI('planificador');
     this.mriPlanState.planificadorReady = true;
     this.hud.showMRIPlannerModal(this.currentMRIPlanCase, this.mriPlanState);
+    this._ensureMRIAnatomyLoaded(this.currentMRIPlanCase?.anatomy || 'brain');
     this._emitPluginEvent('modeChanged');
     this._emitPluginEvent('mriStateChanged');
   }
@@ -1143,6 +1173,7 @@ export class SimulatorGame {
       this.mriPlanCaseIndex = ((deltaOrIdx % MRI_PLAN_CASES.length) + MRI_PLAN_CASES.length) % MRI_PLAN_CASES.length;
     }
     const c = this.currentMRIPlanCase;
+    this._ensureMRIAnatomyLoaded(c.anatomy || 'brain');
     this.mriPlanState = createInitialMRIPlanState(c);
     this.mriState.region = c.title.split('(')[0].trim();
     this.mriState.sequence = c.sequenceType;

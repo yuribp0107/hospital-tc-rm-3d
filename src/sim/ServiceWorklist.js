@@ -2,7 +2,13 @@
 
 export const LINKED_MRI_PLAN_FOR_POSICOIL = Object.freeze({
   mri_01: 'plan_06', // Encéfalo Código ACV -> Código ACV Hiperagudo
-  mri_07: 'plan_03', // Columna Cervical 3.0T -> Sagital Estricto Línea Media
+  mri_02: 'plan_08', // Rodilla Derecha -> Sagital Oblicuo LCA y Meniscos
+  mri_03: 'plan_12', // Tórax / Cardíaca -> Cardio-RM Eje Largo 4 Cámaras
+  mri_04: 'plan_10', // Hombro Izquierdo -> Coronal Oblicuo Supraespinoso
+  mri_05: 'plan_13', // Muñeca Derecha -> Coronal Estricto de Carpo y Escafoides
+  mri_06: 'plan_11', // Abdomen / Pelvis -> Abdomen / Pelvis Coronal Entero-RM
+  mri_07: 'plan_09', // Columna Cervical 3.0T -> Sagital Cervical C1-T1 y Médula
+  mri_08: 'plan_13', // Artro-RM Muñeca (Superman) -> Coronal Carpo y Fibrocartílago
 });
 
 export function getLinkedPlanCaseId(posicoilCaseId) {
