@@ -5,6 +5,11 @@ import { MRI_SIM_URLS, MRI_COILS } from '../sim/MRIBridge.js';
 import { MRI_COIL_CATALOG, MRI_CASES, getLaserAnatomicalRegion } from '../sim/MRICases.js';
 import {
   MRI_PLAN_CASES,
+  LOCALIZER_SLICE_COUNT,
+  LOCALIZER_SLICE_CENTER,
+  DEFAULT_WINDOW_WIDTH,
+  DEFAULT_WINDOW_LEVEL,
+  getPlaneBoxGeometry,
   renderTriplanarLocalizer,
   hitTestMRIPlane,
   applyMRIPlaneDrag,
@@ -12,6 +17,9 @@ import {
   computeCoverageMm,
   renderMRIResultSlice,
   setCustomMRIPlaneImage,
+  hasCustomMRIPlaneImage,
+  clearCustomMRIPlaneImage,
+  clearAllCustomMRIPlaneImages,
 } from '../sim/MRIPlannerRenderer.js';
 
 const KV_OPTIONS = [80, 100, 120, 140];
@@ -64,6 +72,20 @@ function formatTimer(sec) {
 
 function formatNum(n, dec = 1) {
   return Number.isFinite(n) ? n.toFixed(dec) : '—';
+}
+
+function getMRIEdgeCursor(part, angleRad = 0) {
+  if (part === 'rotate') return 'grab';
+  if (part === 'move') return 'move';
+  if (part !== 'left' && part !== 'right' && part !== 'top' && part !== 'bottom') {
+    return 'crosshair';
+  }
+  const baseRad = (part === 'top' || part === 'bottom') ? Math.PI * 0.5 : 0;
+  const normalRad = (((angleRad + baseRad) % Math.PI) + Math.PI) % Math.PI;
+  if (normalRad < Math.PI / 8 || normalRad >= (7 * Math.PI) / 8) return 'ew-resize';
+  if (normalRad < (3 * Math.PI) / 8) return 'nwse-resize';
+  if (normalRad < (5 * Math.PI) / 8) return 'ns-resize';
+  return 'nesw-resize';
 }
 
 export class SimHUD {
@@ -152,6 +174,10 @@ export class SimHUD {
     this._lastTimerSec = null;
     this._hoverSyncZCm = null;
     this._mriPlanHoverNorm = null;
+    this._mriActiveDrag = null;
+    this._mriHoverPart = null;
+    this._mriDragBadge = null;
+    this._pendingMriUploadPlane = 'SAG';
     this._lastMRIPlanCase = null;
     this._lastMRIPlanState = null;
     this._mriLoaded = { posicoil: false, planificador: false };
@@ -748,16 +774,51 @@ export class SimHUD {
           <div class="mri-plan-tool-btns">
             <button type="button" class="hud-btn" id="btnMriPlanLandmarks">👁️ Mostrar Referencias Guía</button>
             <button type="button" class="hud-btn" id="btnMriPlanReset">↻ Reiniciar Bloque</button>
-            <button type="button" class="hud-btn" id="btnMriUploadSag" title="Opcional: cargar imagen localizador Sagital/Coronal/Axial">📂 Localizador</button>
+            <button type="button" class="hud-btn hidden" id="btnMriClearAllImgs" title="Quitar todas las imágenes localizadoras cargadas">🗑️ Limpiar Imágenes</button>
             <input type="file" id="inpMriUploadPlane" accept="image/*" class="hidden">
           </div>
-          <span class="info-mini">Arrastra la cruz central para mover en 3D · Manilla amarilla para angular el bloque</span>
+          <div class="mri-wl-bar" aria-label="Control Window y Level">
+            <label class="mri-wl-field" for="rngMriWlWidth"><span>W</span><input type="range" id="rngMriWlWidth" min="20" max="100" step="1" value="${DEFAULT_WINDOW_WIDTH}"><strong id="valMriWlWidth">${DEFAULT_WINDOW_WIDTH}</strong></label>
+            <label class="mri-wl-field" for="rngMriWlLevel"><span>L</span><input type="range" id="rngMriWlLevel" min="15" max="85" step="1" value="${DEFAULT_WINDOW_LEVEL}"><strong id="valMriWlLevel">${DEFAULT_WINDOW_LEVEL}</strong></label>
+            <button type="button" class="hud-btn mri-wl-auto" id="btnMriResetWL" title="Restaurar Window/Level estándar">Auto W/L</button>
+          </div>
+          <span class="info-mini">Bordes: FOV/Cobertura · Centro: Mover · Manilla: Angular · Rueda: Cortes</span>
         </div>
 
         <div class="triplanar-grid">
-          <div class="triplanar-box"><canvas id="mriCanvasSag" width="248" height="248"></canvas></div>
-          <div class="triplanar-box"><canvas id="mriCanvasCor" width="248" height="248"></canvas></div>
-          <div class="triplanar-box"><canvas id="mriCanvasAx" width="248" height="248"></canvas></div>
+          <div class="triplanar-box" data-tri-box="SAG">
+            <canvas id="mriCanvasSag" width="248" height="248"></canvas>
+            <div class="triplanar-subbar">
+              <button type="button" class="tri-step-btn" data-mri-slice-step="SAG" data-delta="-1" title="Corte anterior" aria-label="Corte sagital anterior">◀</button>
+              <input type="range" class="tri-slice-rng" data-mri-slice-rng="SAG" min="1" max="${LOCALIZER_SLICE_COUNT}" step="1" value="${LOCALIZER_SLICE_CENTER}" aria-label="Corte localizador Sagital">
+              <span class="tri-slice-val" data-mri-slice-val="SAG">${LOCALIZER_SLICE_CENTER}/${LOCALIZER_SLICE_COUNT}</span>
+              <button type="button" class="tri-step-btn" data-mri-slice-step="SAG" data-delta="1" title="Corte siguiente" aria-label="Corte sagital siguiente">▶</button>
+              <button type="button" class="tri-img-btn" data-mri-upload="SAG" title="Cargar imagen Sagital">📂</button>
+              <button type="button" class="tri-img-clear hidden" data-mri-clear="SAG" title="Quitar imagen Sagital" aria-label="Quitar imagen Sagital">✕</button>
+            </div>
+          </div>
+          <div class="triplanar-box" data-tri-box="COR">
+            <canvas id="mriCanvasCor" width="248" height="248"></canvas>
+            <div class="triplanar-subbar">
+              <button type="button" class="tri-step-btn" data-mri-slice-step="COR" data-delta="-1" title="Corte anterior" aria-label="Corte coronal anterior">◀</button>
+              <input type="range" class="tri-slice-rng" data-mri-slice-rng="COR" min="1" max="${LOCALIZER_SLICE_COUNT}" step="1" value="${LOCALIZER_SLICE_CENTER}" aria-label="Corte localizador Coronal">
+              <span class="tri-slice-val" data-mri-slice-val="COR">${LOCALIZER_SLICE_CENTER}/${LOCALIZER_SLICE_COUNT}</span>
+              <button type="button" class="tri-step-btn" data-mri-slice-step="COR" data-delta="1" title="Corte siguiente" aria-label="Corte coronal siguiente">▶</button>
+              <button type="button" class="tri-img-btn" data-mri-upload="COR" title="Cargar imagen Coronal">📂</button>
+              <button type="button" class="tri-img-clear hidden" data-mri-clear="COR" title="Quitar imagen Coronal" aria-label="Quitar imagen Coronal">✕</button>
+            </div>
+          </div>
+          <div class="triplanar-box" data-tri-box="AX">
+            <canvas id="mriCanvasAx" width="248" height="248"></canvas>
+            <div class="triplanar-subbar">
+              <button type="button" class="tri-step-btn" data-mri-slice-step="AX" data-delta="-1" title="Corte inferior" aria-label="Corte axial inferior">◀</button>
+              <input type="range" class="tri-slice-rng" data-mri-slice-rng="AX" min="1" max="${LOCALIZER_SLICE_COUNT}" step="1" value="${LOCALIZER_SLICE_CENTER}" aria-label="Corte localizador Axial">
+              <span class="tri-slice-val" data-mri-slice-val="AX">${LOCALIZER_SLICE_CENTER}/${LOCALIZER_SLICE_COUNT}</span>
+              <button type="button" class="tri-step-btn" data-mri-slice-step="AX" data-delta="1" title="Corte superior" aria-label="Corte axial superior">▶</button>
+              <button type="button" class="tri-img-btn" data-mri-upload="AX" title="Cargar imagen Axial">📂</button>
+              <button type="button" class="tri-img-clear hidden" data-mri-clear="AX" title="Quitar imagen Axial" aria-label="Quitar imagen Axial">✕</button>
+            </div>
+          </div>
         </div>
 
         <div class="mri-plan-controls">
@@ -1342,24 +1403,77 @@ export class SimHUD {
       this.cb.onMRIPlanReset?.();
     });
     const inpPlan = this.mriConsoleModal.querySelector('#inpMriUploadPlane');
-    this.mriConsoleModal.querySelector('#btnMriUploadSag').addEventListener('click', () => {
-      inpPlan.click();
+    this.mriConsoleModal.querySelectorAll('[data-mri-upload]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this._pendingMriUploadPlane = btn.dataset.mriUpload || 'SAG';
+        this.audio.play('click');
+        inpPlan.click();
+      });
+    });
+    this.mriConsoleModal.querySelectorAll('[data-mri-clear]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const plane = btn.dataset.mriClear || 'SAG';
+        clearCustomMRIPlaneImage(plane);
+        this.audio.play('click');
+        if (this._lastMRIPlanCase && this._lastMRIPlanState) {
+          this.syncMRIPlanner(this._lastMRIPlanCase, this._lastMRIPlanState);
+        }
+        this.toast(`Imagen ${plane} eliminada (localizador procedural activo)`);
+      });
+    });
+    this.mriConsoleModal.querySelector('#btnMriClearAllImgs')?.addEventListener('click', () => {
+      clearAllCustomMRIPlaneImages();
+      this.audio.play('click');
+      if (this._lastMRIPlanCase && this._lastMRIPlanState) {
+        this.syncMRIPlanner(this._lastMRIPlanCase, this._lastMRIPlanState);
+      }
+      this.toast('Imágenes localizadoras eliminadas');
     });
     inpPlan.addEventListener('change', (e) => {
       const f = e.target.files?.[0];
       if (!f) return;
+      const targetPlane = this._pendingMriUploadPlane || 'SAG';
+      const url = URL.createObjectURL(f);
       const img = new Image();
       img.onload = () => {
-        const plane = this._lastMRIPlanState?.planeMode === 'CORONAL' ? 'COR'
-          : this._lastMRIPlanState?.planeMode === 'SAGITTAL' ? 'SAG' : 'AX';
-        setCustomMRIPlaneImage(plane, img);
+        setCustomMRIPlaneImage(targetPlane, img);
+        URL.revokeObjectURL(url);
         if (this._lastMRIPlanCase && this._lastMRIPlanState) {
           this.syncMRIPlanner(this._lastMRIPlanCase, this._lastMRIPlanState);
         }
-        this.toast(`Localizador ${plane} personalizado cargado`);
+        this.toast(`Localizador ${targetPlane} personalizado cargado`);
       };
-      img.src = URL.createObjectURL(f);
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        this.toast(`⚠️ No se pudo cargar la imagen para ${targetPlane}`);
+      };
+      img.src = url;
       e.target.value = '';
+    });
+
+    this.mriConsoleModal.querySelectorAll('[data-mri-slice-step]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const plane = btn.dataset.mriSliceStep || 'SAG';
+        const delta = Number(btn.dataset.delta) || 0;
+        this.audio.play('click');
+        this.cb.onMRIPlanChange?.({ stepLocalizerSlice: { plane, delta } });
+      });
+    });
+    this.mriConsoleModal.querySelectorAll('[data-mri-slice-rng]').forEach((rng) => {
+      rng.addEventListener('input', (e) => {
+        const plane = rng.dataset.mriSliceRng || 'SAG';
+        this.cb.onMRIPlanChange?.({ localizerSlice: { plane, index: Number(e.target.value) } });
+      });
+    });
+    this.mriConsoleModal.querySelector('#rngMriWlWidth')?.addEventListener('input', (e) => {
+      this.cb.onMRIPlanChange?.({ windowWidth: Number(e.target.value) });
+    });
+    this.mriConsoleModal.querySelector('#rngMriWlLevel')?.addEventListener('input', (e) => {
+      this.cb.onMRIPlanChange?.({ windowLevel: Number(e.target.value) });
+    });
+    this.mriConsoleModal.querySelector('#btnMriResetWL')?.addEventListener('click', () => {
+      this.audio.play('click');
+      this.cb.onMRIPlanChange?.({ resetWL: true });
     });
 
     this.mriConsoleModal.querySelectorAll('[data-mri-plane]').forEach((b) => {
@@ -1399,7 +1513,7 @@ export class SimHUD {
       this.cb.onMRIPlanAcquire?.();
     });
 
-    // Arrastre interactivo + línea de referencia cruzada 3D en SAG / COR / AX
+    // Arrastre interactivo (bordes FOV/cobertura, centro, rotación) + rueda de cortes + referencia cruzada 3D
     const bindTriplanarCanvas = (sel, plane) => {
       const cv = this.mriConsoleModal.querySelector(sel);
       if (!cv) return;
@@ -1407,23 +1521,51 @@ export class SimHUD {
       const toLocal = (e) => {
         const rect = cv.getBoundingClientRect();
         return {
-          x: ((e.clientX - rect.left) / rect.width) * cv.width,
-          y: ((e.clientY - rect.top) / rect.height) * cv.height,
+          x: ((e.clientX - rect.left) / Math.max(1, rect.width)) * cv.width,
+          y: ((e.clientY - rect.top) / Math.max(1, rect.height)) * cv.height,
         };
       };
+      cv.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!this._lastMRIPlanState) return;
+        const delta = e.deltaY > 0 ? 1 : -1;
+        this.cb.onMRIPlanChange?.({ stepLocalizerSlice: { plane, delta } });
+      }, { passive: false });
       cv.addEventListener('pointerdown', (e) => {
         if (!this._lastMRIPlanState) return;
         const pt = toLocal(e);
-        const part = hitTestMRIPlane(cv, plane, pt.x, pt.y, this._lastMRIPlanState) || 'move';
+        const part = hitTestMRIPlane(cv, plane, pt.x, pt.y, this._lastMRIPlanState);
+        if (!part) return;
+        e.preventDefault();
         cv.setPointerCapture?.(e.pointerId);
+        const geom = getPlaneBoxGeometry(cv, plane, this._lastMRIPlanState);
+        this._mriActiveDrag = { plane, part };
         drag = {
           id: e.pointerId,
           part,
           px: pt.x,
           py: pt.y,
+          cx: geom.cx,
+          cy: geom.cy,
+          w: geom.w,
+          h: geom.h,
+          halfW: geom.halfW,
+          halfH: geom.halfH,
+          angleRad: geom.angleRad,
+          pxPerMm: geom.pxPerMm,
+          widthParam: geom.widthParam,
+          heightParam: geom.heightParam,
+          hCenterKey: geom.hCenterKey,
+          vCenterKey: geom.vCenterKey,
           centerX: this._lastMRIPlanState.centerX ?? 0.5,
           centerY: this._lastMRIPlanState.centerY ?? 0.5,
           centerZ: this._lastMRIPlanState.centerZ ?? 0.5,
+          fovXMm: this._lastMRIPlanState.fovXMm ?? 220,
+          fovYMm: this._lastMRIPlanState.fovYMm ?? 200,
+          slicesCount: this._lastMRIPlanState.slicesCount ?? 20,
+          sliceMm: this._lastMRIPlanState.sliceMm ?? 4.0,
+          sliceGapMm: this._lastMRIPlanState.sliceGapMm ?? 0.8,
         };
       });
       cv.addEventListener('pointermove', (e) => {
@@ -1432,24 +1574,62 @@ export class SimHUD {
         this._mriPlanHoverNorm = getPlaneHoverNorm(cv, plane, pt.x, pt.y, this._lastMRIPlanState);
         if (drag && drag.id === e.pointerId) {
           const patch = applyMRIPlaneDrag(plane, drag.part, pt.x, pt.y, drag, cv, this._lastMRIPlanState);
-          if (patch) this.cb.onMRIPlanChange?.(patch);
-          else this.syncMRIPlanner(this._lastMRIPlanCase, this._lastMRIPlanState);
+          if (patch) {
+            let badgeText = '';
+            if (drag.part === 'rotate') {
+              const deg = patch.sagAngleDeg ?? patch.corAngleDeg ?? patch.axAngleDeg ?? 0;
+              const pLbl = plane === 'SAG' ? 'Sag' : plane === 'COR' ? 'Cor' : 'Ax';
+              badgeText = `${pLbl} ${deg >= 0 ? '+' : ''}${deg}°`;
+            } else if ('fovXMm' in patch) {
+              badgeText = `FOV Frec ${patch.fovXMm} mm`;
+            } else if ('fovYMm' in patch) {
+              badgeText = `FOV Fase ${patch.fovYMm} mm`;
+            } else if ('slicesCount' in patch) {
+              const cov = computeCoverageMm({ ...this._lastMRIPlanState, ...patch });
+              badgeText = `${patch.slicesCount}c (${cov} mm)`;
+            } else {
+              const cxPct = Math.round((patch.centerX ?? this._lastMRIPlanState.centerX ?? 0.5) * 100);
+              const cyPct = Math.round((patch.centerY ?? this._lastMRIPlanState.centerY ?? 0.5) * 100);
+              badgeText = `Centro ${cxPct}%/${cyPct}%`;
+            }
+            this._mriDragBadge = { plane, text: badgeText };
+            this.cb.onMRIPlanChange?.(patch);
+          } else {
+            this.syncMRIPlanner(this._lastMRIPlanCase, this._lastMRIPlanState);
+          }
           return;
         }
         const hover = hitTestMRIPlane(cv, plane, pt.x, pt.y, this._lastMRIPlanState);
-        cv.style.cursor = hover === 'rotate' ? 'grab' : hover === 'move' ? 'move' : 'crosshair';
+        const geom = getPlaneBoxGeometry(cv, plane, this._lastMRIPlanState);
+        cv.style.cursor = getMRIEdgeCursor(hover, geom.angleRad);
+        this._mriHoverPart = hover ? { plane, part: hover } : null;
         this.syncMRIPlanner(this._lastMRIPlanCase, this._lastMRIPlanState);
       });
       cv.addEventListener('pointerleave', () => {
-        if (!drag && this._mriPlanHoverNorm !== null) {
-          this._mriPlanHoverNorm = null;
-          if (this._lastMRIPlanCase && this._lastMRIPlanState) {
+        if (!drag) {
+          let changed = false;
+          if (this._mriPlanHoverNorm !== null) {
+            this._mriPlanHoverNorm = null;
+            changed = true;
+          }
+          if (this._mriHoverPart?.plane === plane) {
+            this._mriHoverPart = null;
+            changed = true;
+          }
+          if (changed && this._lastMRIPlanCase && this._lastMRIPlanState) {
             this.syncMRIPlanner(this._lastMRIPlanCase, this._lastMRIPlanState);
           }
         }
       });
       const endDrag = (e) => {
-        if (drag && drag.id === e.pointerId) drag = null;
+        if (drag && drag.id === e.pointerId) {
+          drag = null;
+          this._mriActiveDrag = null;
+          this._mriDragBadge = null;
+          if (this._lastMRIPlanCase && this._lastMRIPlanState) {
+            this.syncMRIPlanner(this._lastMRIPlanCase, this._lastMRIPlanState);
+          }
+        }
       };
       cv.addEventListener('pointerup', endDrag);
       cv.addEventListener('pointercancel', endDrag);
@@ -2159,6 +2339,9 @@ export class SimHUD {
 
   showMRIPlannerModal(planCase, planState) {
     this.hideAllPanels();
+    this._mriActiveDrag = null;
+    this._mriHoverPart = null;
+    this._mriDragBadge = null;
     this.syncMRIPlanner(planCase, planState);
     this.mriConsoleModal.classList.remove('hidden');
   }
@@ -2210,11 +2393,43 @@ export class SimHUD {
     setVal('#rngMriFovY', '#valMriFovY', planState.fovYMm ?? 200, ' mm');
     setVal('#rngMriThick', '#valMriThick', Number(planState.sliceMm ?? 4).toFixed(1), ' mm');
     setVal('#rngMriGap', '#valMriGap', Number(planState.sliceGapMm ?? 0.8).toFixed(1), ' mm');
+    setVal('#rngMriWlWidth', '#valMriWlWidth', planState.windowWidth ?? DEFAULT_WINDOW_WIDTH, '');
+    setVal('#rngMriWlLevel', '#valMriWlLevel', planState.windowLevel ?? DEFAULT_WINDOW_LEVEL, '');
 
-    const opts = { syncNorm: this._mriPlanHoverNorm };
-    renderTriplanarLocalizer(this.mriConsoleModal.querySelector('#mriCanvasSag'), 'SAG', planCase, planState, opts);
-    renderTriplanarLocalizer(this.mriConsoleModal.querySelector('#mriCanvasCor'), 'COR', planCase, planState, opts);
-    renderTriplanarLocalizer(this.mriConsoleModal.querySelector('#mriCanvasAx'), 'AX', planCase, planState, opts);
+    let anyCustomImg = false;
+    const planes = [
+      { key: 'SAG', canvasSel: '#mriCanvasSag' },
+      { key: 'COR', canvasSel: '#mriCanvasCor' },
+      { key: 'AX', canvasSel: '#mriCanvasAx' },
+    ];
+    for (const p of planes) {
+      const sliceIdx = Math.max(
+        1,
+        Math.min(LOCALIZER_SLICE_COUNT, Math.round(Number(planState.localizerSlices?.[p.key] ?? LOCALIZER_SLICE_CENTER)))
+      );
+      const rng = this.mriConsoleModal.querySelector(`[data-mri-slice-rng="${p.key}"]`);
+      if (rng) rng.value = String(sliceIdx);
+      const lbl = this.mriConsoleModal.querySelector(`[data-mri-slice-val="${p.key}"]`);
+      if (lbl) lbl.textContent = `${sliceIdx}/${LOCALIZER_SLICE_COUNT}`;
+
+      const hasImg = hasCustomMRIPlaneImage(p.key);
+      if (hasImg) anyCustomImg = true;
+      const clrBtn = this.mriConsoleModal.querySelector(`[data-mri-clear="${p.key}"]`);
+      if (clrBtn) clrBtn.classList.toggle('hidden', !hasImg);
+      const boxEl = this.mriConsoleModal.querySelector(`[data-tri-box="${p.key}"]`);
+      if (boxEl) boxEl.classList.toggle('has-custom-img', hasImg);
+
+      const opts = {
+        syncNorm: this._mriPlanHoverNorm,
+        hoverPart: this._mriHoverPart?.plane === p.key ? this._mriHoverPart.part : null,
+        activePart: this._mriActiveDrag?.plane === p.key ? this._mriActiveDrag.part : null,
+        dragBadge: this._mriDragBadge?.plane === p.key ? this._mriDragBadge.text : null,
+      };
+      renderTriplanarLocalizer(this.mriConsoleModal.querySelector(p.canvasSel), p.key, planCase, planState, opts);
+    }
+
+    const clearAllBtn = this.mriConsoleModal.querySelector('#btnMriClearAllImgs');
+    if (clearAllBtn) clearAllBtn.classList.toggle('hidden', !anyCustomImg);
   }
 
   showMRIPlanResultsModal(planCase, planState, evalRes) {

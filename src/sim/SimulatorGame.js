@@ -22,6 +22,10 @@ import {
 } from './MRICases.js';
 import {
   MRI_PLAN_CASES,
+  LOCALIZER_SLICE_COUNT,
+  LOCALIZER_SLICE_CENTER,
+  DEFAULT_WINDOW_WIDTH,
+  DEFAULT_WINDOW_LEVEL,
   createInitialMRIPlanState,
   evaluateMRIPlanning,
 } from './MRIPlannerRenderer.js';
@@ -902,14 +906,47 @@ export class SimulatorGame {
     if (typeof patch.sagAngleDeg === 'number') s.sagAngleDeg = Math.max(-45, Math.min(45, Math.round(patch.sagAngleDeg)));
     if (typeof patch.corAngleDeg === 'number') s.corAngleDeg = Math.max(-45, Math.min(45, Math.round(patch.corAngleDeg)));
     if (typeof patch.axAngleDeg === 'number') s.axAngleDeg = Math.max(-45, Math.min(45, Math.round(patch.axAngleDeg)));
-    if (typeof patch.centerX === 'number') s.centerX = Math.max(0.22, Math.min(0.78, patch.centerX));
-    if (typeof patch.centerY === 'number') s.centerY = Math.max(0.22, Math.min(0.78, patch.centerY));
-    if (typeof patch.centerZ === 'number') s.centerZ = Math.max(0.22, Math.min(0.78, patch.centerZ));
+    if (typeof patch.centerX === 'number') s.centerX = Math.max(0.22, Math.min(0.78, Math.round(patch.centerX * 1000) / 1000));
+    if (typeof patch.centerY === 'number') s.centerY = Math.max(0.22, Math.min(0.78, Math.round(patch.centerY * 1000) / 1000));
+    if (typeof patch.centerZ === 'number') s.centerZ = Math.max(0.22, Math.min(0.78, Math.round(patch.centerZ * 1000) / 1000));
     if (typeof patch.slicesCount === 'number') s.slicesCount = Math.max(8, Math.min(40, Math.round(patch.slicesCount)));
     if (typeof patch.fovXMm === 'number') s.fovXMm = Math.max(120, Math.min(260, Math.round(patch.fovXMm / 5) * 5));
     if (typeof patch.fovYMm === 'number') s.fovYMm = Math.max(110, Math.min(260, Math.round(patch.fovYMm / 5) * 5));
     if (typeof patch.sliceMm === 'number') s.sliceMm = Math.max(1.0, Math.min(8.0, Math.round(patch.sliceMm * 10) / 10));
     if (typeof patch.sliceGapMm === 'number') s.sliceGapMm = Math.max(0.0, Math.min(3.0, Math.round(patch.sliceGapMm * 10) / 10));
+
+    if (!s.localizerSlices || typeof s.localizerSlices !== 'object') {
+      s.localizerSlices = {
+        SAG: LOCALIZER_SLICE_CENTER,
+        COR: LOCALIZER_SLICE_CENTER,
+        AX: LOCALIZER_SLICE_CENTER,
+      };
+    }
+    if (patch.localizerSlice && typeof patch.localizerSlice === 'object') {
+      const pKey = String(patch.localizerSlice.plane || '').toUpperCase();
+      if (pKey === 'SAG' || pKey === 'COR' || pKey === 'AX') {
+        const nextIdx = Math.max(1, Math.min(LOCALIZER_SLICE_COUNT, Math.round(Number(patch.localizerSlice.index) || LOCALIZER_SLICE_CENTER)));
+        s.localizerSlices[pKey] = nextIdx;
+      }
+    }
+    if (patch.stepLocalizerSlice && typeof patch.stepLocalizerSlice === 'object') {
+      const pKey = String(patch.stepLocalizerSlice.plane || '').toUpperCase();
+      if (pKey === 'SAG' || pKey === 'COR' || pKey === 'AX') {
+        const cur = Number(s.localizerSlices[pKey]) || LOCALIZER_SLICE_CENTER;
+        const delta = Math.round(Number(patch.stepLocalizerSlice.delta) || 0);
+        s.localizerSlices[pKey] = Math.max(1, Math.min(LOCALIZER_SLICE_COUNT, cur + delta));
+      }
+    }
+    if (typeof patch.windowWidth === 'number' && Number.isFinite(patch.windowWidth)) {
+      s.windowWidth = Math.max(20, Math.min(100, Math.round(patch.windowWidth)));
+    }
+    if (typeof patch.windowLevel === 'number' && Number.isFinite(patch.windowLevel)) {
+      s.windowLevel = Math.max(15, Math.min(85, Math.round(patch.windowLevel)));
+    }
+    if (patch.resetWL) {
+      s.windowWidth = DEFAULT_WINDOW_WIDTH;
+      s.windowLevel = DEFAULT_WINDOW_LEVEL;
+    }
 
     this.hud.syncMRIPlanner(this.currentMRIPlanCase, s);
     this._emitPluginEvent('mriStateChanged');
@@ -923,12 +960,14 @@ export class SimulatorGame {
   }
 
   _acquireMRIPlanSequence() {
-    if (this.mode === 'scanning') return;
+    if (this.mode === 'scanning' || this.mriState.scanning) return;
+    this.mode = 'scanning';
     this.mriState.scanning = true;
     this.mriState.inIsocenter = true;
     this.mriState.sequence = this.mriPlanState.sequenceType;
     this.mriState.statusText = `Adquiriendo ${this.mriPlanState.sequenceType}...`;
     this.room.updateMRI?.(this.mriState);
+    this._emitPluginEvent('modeChanged');
     this._emitPluginEvent('mriStateChanged');
     this.audio.play('beep');
     this.hud.toast('⚡ Adquiriendo secuencia RM 3.0T...', 1100);

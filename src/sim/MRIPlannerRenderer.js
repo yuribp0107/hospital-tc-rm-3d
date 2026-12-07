@@ -1,12 +1,46 @@
 // MRIPlannerRenderer.js — Planificador Triplanar RM 3.0T nativo, offline y sincronizado en 3D (inspirado en planificador-rm-v3)
 
+export const LOCALIZER_SLICE_COUNT = 21;
+export const LOCALIZER_SLICE_CENTER = 11;
+export const LOCALIZER_SLICE_STEP_MM = 6;
+export const DEFAULT_WINDOW_WIDTH = 80;
+export const DEFAULT_WINDOW_LEVEL = 50;
+
 const CUSTOM_PLANE_IMAGES = { SAG: null, COR: null, AX: null };
 
-export function setCustomMRIPlaneImage(plane, img) {
+function normalizePlaneKey(plane) {
   const key = String(plane || '').toUpperCase();
-  if (key === 'SAG' || key === 'COR' || key === 'AX') {
+  if (key === 'SAG' || key === 'COR' || key === 'AX') return key;
+  return null;
+}
+
+export function setCustomMRIPlaneImage(plane, img) {
+  const key = normalizePlaneKey(plane);
+  if (key) {
     CUSTOM_PLANE_IMAGES[key] = img || null;
   }
+}
+
+export function getCustomMRIPlaneImage(plane) {
+  const key = normalizePlaneKey(plane);
+  return key ? CUSTOM_PLANE_IMAGES[key] : null;
+}
+
+export function hasCustomMRIPlaneImage(plane) {
+  return Boolean(getCustomMRIPlaneImage(plane));
+}
+
+export function clearCustomMRIPlaneImage(plane) {
+  const key = normalizePlaneKey(plane);
+  if (key) {
+    CUSTOM_PLANE_IMAGES[key] = null;
+  }
+}
+
+export function clearAllCustomMRIPlaneImages() {
+  CUSTOM_PLANE_IMAGES.SAG = null;
+  CUSTOM_PLANE_IMAGES.COR = null;
+  CUSTOM_PLANE_IMAGES.AX = null;
 }
 
 export const MRI_PLAN_CASES = [
@@ -185,6 +219,13 @@ export function createInitialMRIPlanState(planCase) {
     sequenceType: c.sequenceType || 'FLAIR',
     phaseAxis: c.recommendedPhaseAxis || 'RL',
     showLandmarks: false,
+    localizerSlices: {
+      SAG: LOCALIZER_SLICE_CENTER,
+      COR: LOCALIZER_SLICE_CENTER,
+      AX: LOCALIZER_SLICE_CENTER,
+    },
+    windowWidth: DEFAULT_WINDOW_WIDTH,
+    windowLevel: DEFAULT_WINDOW_LEVEL,
   };
 }
 
@@ -195,77 +236,151 @@ export function computeCoverageMm(state) {
   return Math.round(n * thick + Math.max(0, n - 1) * gap);
 }
 
+function clampVal(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+export function computeLocalizerSlicePosMm(sliceIdx) {
+  const n = Number(sliceIdx);
+  const clamped = Number.isFinite(n)
+    ? clampVal(Math.round(n), 1, LOCALIZER_SLICE_COUNT)
+    : LOCALIZER_SLICE_CENTER;
+  return (clamped - LOCALIZER_SLICE_CENTER) * LOCALIZER_SLICE_STEP_MM;
+}
+
+export function computeWindowLevelFilter(
+  windowWidth = DEFAULT_WINDOW_WIDTH,
+  windowLevel = DEFAULT_WINDOW_LEVEL
+) {
+  const rawW = Number(windowWidth);
+  const rawL = Number(windowLevel);
+  const ww = clampVal(Number.isFinite(rawW) ? Math.round(rawW) : DEFAULT_WINDOW_WIDTH, 20, 100);
+  const wl = clampVal(Number.isFinite(rawL) ? Math.round(rawL) : DEFAULT_WINDOW_LEVEL, 15, 85);
+  const contrast = Number(clampVal(80 / ww, 0.75, 2.4).toFixed(3));
+  const brightness = Number(clampVal(1 + (50 - wl) / 55, 0.4, 1.75).toFixed(3));
+  return {
+    windowWidth: ww,
+    windowLevel: wl,
+    brightness,
+    contrast,
+    cssFilter: `brightness(${brightness}) contrast(${contrast})`,
+  };
+}
+
+export function getMRIPlaneAxisMapping(plane, state = {}) {
+  const planeKey = normalizePlaneKey(plane) || 'AX';
+  const planeMode = state?.planeMode || 'AXIAL';
+  const phaseAxis = state?.phaseAxis === 'AP' ? 'AP' : 'RL';
+
+  let rlParam = 'fovYMm';
+  let apParam = 'fovXMm';
+  let siParam = 'slicesCount';
+
+  if (planeMode === 'AXIAL') {
+    rlParam = phaseAxis === 'RL' ? 'fovYMm' : 'fovXMm';
+    apParam = phaseAxis === 'RL' ? 'fovXMm' : 'fovYMm';
+    siParam = 'slicesCount';
+  } else if (planeMode === 'CORONAL') {
+    rlParam = phaseAxis === 'RL' ? 'fovYMm' : 'fovXMm';
+    siParam = phaseAxis === 'RL' ? 'fovXMm' : 'fovYMm';
+    apParam = 'slicesCount';
+  } else {
+    apParam = phaseAxis === 'AP' ? 'fovYMm' : 'fovXMm';
+    siParam = phaseAxis === 'AP' ? 'fovXMm' : 'fovYMm';
+    rlParam = 'slicesCount';
+  }
+
+  if (planeKey === 'SAG') {
+    const isInPlane = planeMode === 'SAGITTAL';
+    return {
+      plane: 'SAG',
+      hCenterKey: 'centerY',
+      vCenterKey: 'centerZ',
+      angleKey: 'sagAngleDeg',
+      widthParam: apParam,
+      heightParam: siParam,
+      isInPlane,
+      sliceDrawMode: isInPlane ? 'inplane' : (planeMode === 'CORONAL' ? 'slices_v' : 'slices_h'),
+    };
+  }
+
+  if (planeKey === 'COR') {
+    const isInPlane = planeMode === 'CORONAL';
+    return {
+      plane: 'COR',
+      hCenterKey: 'centerX',
+      vCenterKey: 'centerZ',
+      angleKey: 'corAngleDeg',
+      widthParam: rlParam,
+      heightParam: siParam,
+      isInPlane,
+      sliceDrawMode: isInPlane ? 'inplane' : (planeMode === 'SAGITTAL' ? 'slices_v' : 'slices_h'),
+    };
+  }
+
+  const isInPlane = planeMode === 'AXIAL';
+  return {
+    plane: 'AX',
+    hCenterKey: 'centerX',
+    vCenterKey: 'centerY',
+    angleKey: 'axAngleDeg',
+    widthParam: rlParam,
+    heightParam: apParam,
+    isInPlane,
+    sliceDrawMode: isInPlane ? 'inplane' : (planeMode === 'SAGITTAL' ? 'slices_v' : 'slices_h'),
+  };
+}
+
+function getParamSpanMm(paramName, state, covMm) {
+  if (paramName === 'fovXMm') return Number(state?.fovXMm) || 220;
+  if (paramName === 'fovYMm') return Number(state?.fovYMm) || 200;
+  return covMm;
+}
+
 /**
- * Mapea los ejes 2D (cx, cy) y ángulos en cada vista localizadora:
+ * Mapea los ejes 2D (cx, cy), dimensiones físicas y ángulos en cada vista localizadora:
  * - SAG (L->R normalizado): horiz = centerY (A..P), vert = centerZ (S..I), rot = sagAngleDeg
  * - COR (L->R normalizado): horiz = centerX (R..L), vert = centerZ (S..I), rot = corAngleDeg
  * - AX  (L->R normalizado): horiz = centerX (R..L), vert = centerY (A..P), rot = axAngleDeg
  */
-export function getPlaneBoxGeometry(canvas, plane, state) {
-  const W = canvas.width;
-  const H = canvas.height;
+export function getPlaneBoxGeometry(canvas, plane, state = {}) {
+  const W = canvas?.width || 248;
+  const H = canvas?.height || 248;
   const mmPerPx = 260 / W; // campo total visualizado ~260 mm
   const pxPerMm = W / 260;
 
-  let hNorm = 0.5;
-  let vNorm = 0.5;
-  let angleDeg = 0;
-  let isInPlane = false;
-
-  if (plane === 'SAG') {
-    hNorm = state.centerY ?? 0.5;
-    vNorm = state.centerZ ?? 0.5;
-    angleDeg = state.sagAngleDeg || 0;
-    isInPlane = state.planeMode === 'SAGITTAL';
-  } else if (plane === 'COR') {
-    hNorm = state.centerX ?? 0.5;
-    vNorm = state.centerZ ?? 0.5;
-    angleDeg = state.corAngleDeg || 0;
-    isInPlane = state.planeMode === 'CORONAL';
-  } else {
-    hNorm = state.centerX ?? 0.5;
-    vNorm = state.centerY ?? 0.5;
-    angleDeg = state.axAngleDeg || 0;
-    isInPlane = state.planeMode === 'AXIAL';
-  }
+  const mapping = getMRIPlaneAxisMapping(plane, state);
+  const hNorm = Number.isFinite(Number(state?.[mapping.hCenterKey])) ? Number(state[mapping.hCenterKey]) : 0.5;
+  const vNorm = Number.isFinite(Number(state?.[mapping.vCenterKey])) ? Number(state[mapping.vCenterKey]) : 0.5;
+  const angleDeg = Number(state?.[mapping.angleKey]) || 0;
 
   const cx = hNorm * W;
   const cy = vNorm * H;
-  const fovX = Number(state.fovXMm) || 220;
-  const fovY = Number(state.fovYMm) || 200;
   const covMm = computeCoverageMm(state);
-  const phaseIsHoriz = state.phaseAxis === 'RL' ? (plane !== 'SAG') : (plane === 'SAG');
 
-  let boxW = 140;
-  let boxH = 80;
-
-  if (isInPlane) {
-    if (plane === 'AX') {
-      boxW = (state.phaseAxis === 'RL' ? fovY : fovX) * pxPerMm;
-      boxH = (state.phaseAxis === 'RL' ? fovX : fovY) * pxPerMm;
-    } else if (plane === 'COR') {
-      boxW = (state.phaseAxis === 'RL' ? fovY : fovX) * pxPerMm;
-      boxH = (state.phaseAxis === 'RL' ? fovX : fovY) * pxPerMm;
-    } else {
-      boxW = (state.phaseAxis === 'AP' ? fovY : fovX) * pxPerMm;
-      boxH = (state.phaseAxis === 'AP' ? fovX : fovY) * pxPerMm;
-    }
-  } else if (state.planeMode === 'SAGITTAL') {
-    // Bloque vertical (ancho = cobertura R-L, alto = FOV cráneo-caudal / A-P)
-    boxW = Math.max(24, covMm * pxPerMm);
-    boxH = Math.max(60, fovX * pxPerMm);
-  } else {
-    // AXIAL sobre SAG/COR, o CORONAL sobre SAG/AX -> pila horizontal con grosor = coverageMm
-    const spanMm = phaseIsHoriz ? fovY : fovX;
-    boxW = Math.max(64, spanMm * pxPerMm);
-    boxH = Math.max(20, covMm * pxPerMm);
-  }
+  const wMm = getParamSpanMm(mapping.widthParam, state, covMm);
+  const hMm = getParamSpanMm(mapping.heightParam, state, covMm);
+  const minW = mapping.widthParam === 'slicesCount' ? 20 : 52;
+  const minH = mapping.heightParam === 'slicesCount' ? 20 : 52;
+  const boxW = Math.max(minW, wMm * pxPerMm);
+  const boxH = Math.max(minH, hMm * pxPerMm);
+  const halfW = boxW * 0.5;
+  const halfH = boxH * 0.5;
 
   const angleRad = (-angleDeg * Math.PI) / 180;
   const toWorld = (lx, ly) => {
     const c = Math.cos(angleRad);
     const s = Math.sin(angleRad);
     return { x: cx + lx * c - ly * s, y: cy + lx * s + ly * c };
+  };
+
+  const handles = {
+    top: toWorld(0, -halfH),
+    bottom: toWorld(0, halfH),
+    left: toWorld(-halfW, 0),
+    right: toWorld(halfW, 0),
+    rotate: toWorld(0, -halfH - 16),
+    center: { x: cx, y: cy },
   };
 
   return {
@@ -277,186 +392,410 @@ export function getPlaneBoxGeometry(canvas, plane, state) {
     cy,
     w: boxW,
     h: boxH,
-    halfW: boxW * 0.5,
-    halfH: boxH * 0.5,
+    halfW,
+    halfH,
     angleRad,
-    isInPlane,
-    rotateHandle: toWorld(0, -boxH * 0.5 - 16),
+    isInPlane: mapping.isInPlane,
+    sliceDrawMode: mapping.sliceDrawMode,
+    widthParam: mapping.widthParam,
+    heightParam: mapping.heightParam,
+    hCenterKey: mapping.hCenterKey,
+    vCenterKey: mapping.vCenterKey,
+    angleKey: mapping.angleKey,
+    handles,
+    rotateHandle: handles.rotate,
   };
 }
 
-function drawProceduralBrain(ctx, W, H, plane, planCase, showLandmarks) {
+function drawRoundedRectPath(ctx, x, y, w, h, r) {
+  if (typeof ctx.roundRect === 'function') {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    return;
+  }
+  const rr = Math.min(r, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  ctx.lineTo(x + rr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+  ctx.lineTo(x, y + rr);
+  ctx.quadraticCurveTo(x, y, x + rr, y);
+  ctx.closePath();
+}
+
+function drawProceduralBrain(ctx, W, H, plane, sliceIdx = LOCALIZER_SLICE_CENTER) {
   const cx = W * 0.5;
   const cy = H * 0.5;
+  const clampedIdx = clampVal(Math.round(Number(sliceIdx) || LOCALIZER_SLICE_CENTER), 1, LOCALIZER_SLICE_COUNT);
+  const u = (clampedIdx - LOCALIZER_SLICE_CENTER) / 10; // -1..+1
+  const ellip = Math.sqrt(Math.max(0.24, 1 - u * u * 0.65));
+
   ctx.save();
 
   if (plane === 'SAG') {
-    // Contorno craneal sagital (A = izquierda, P = derecha)
+    // Contorno craneal sagital (A = izquierda, P = derecha) escalado por lateralidad |u|
+    const skullRx = W * 0.34 * (0.48 + 0.52 * ellip);
+    const skullRy = H * 0.30 * (0.50 + 0.50 * ellip);
+    const skullCy = cy - 10 - Math.abs(u) * 8;
+
     ctx.fillStyle = '#334155';
     ctx.beginPath();
-    ctx.ellipse(cx + 6, cy - 10, W * 0.34, H * 0.30, 0.06, 0, Math.PI * 2);
+    ctx.ellipse(cx + 6, skullCy, skullRx, skullRy, 0.06, 0, Math.PI * 2);
     ctx.fill();
 
-    // Base cráneo / cara / órbita anterior izquierda
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(cx - W * 0.33, cy + H * 0.06, W * 0.22, H * 0.24);
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.arc(cx - W * 0.20, cy + H * 0.10, W * 0.055, 0, Math.PI * 2); // órbita
-    ctx.fill();
-    ctx.fillStyle = '#94a3b8';
-    ctx.beginPath();
-    ctx.arc(cx - W * 0.21, cy + H * 0.10, W * 0.032, 0, Math.PI * 2); // globo ocular T2
-    ctx.fill();
+    // Base cráneo / macizo facial / órbita (visible en cortes parasagitales 0.22 <= |u| <= 0.52)
+    if (Math.abs(u) <= 0.62) {
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(cx - skullRx * 0.94, cy + H * 0.05, W * 0.20 * ellip, H * 0.22 * ellip);
+    }
+    if (Math.abs(u) >= 0.22 && Math.abs(u) <= 0.52) {
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(cx - W * 0.20, cy + H * 0.10, W * 0.052, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath();
+      ctx.arc(cx - W * 0.21, cy + H * 0.10, W * 0.030, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Parénquima cerebral + corteza
     ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = Math.max(3, 5 * ellip);
     ctx.beginPath();
-    ctx.ellipse(cx + 8, cy - 10, W * 0.32, H * 0.28, 0.06, 0, Math.PI * 2);
+    ctx.ellipse(cx + 8, skullCy, skullRx * 0.94, skullRy * 0.93, 0.06, 0, Math.PI * 2);
     ctx.stroke();
 
     ctx.fillStyle = '#475569';
     ctx.beginPath();
-    ctx.ellipse(cx + 8, cy - 10, W * 0.295, H * 0.255, 0.06, 0, Math.PI * 2);
+    ctx.ellipse(cx + 8, skullCy, skullRx * 0.87, skullRy * 0.85, 0.06, 0, Math.PI * 2);
     ctx.fill();
 
-    // Cuerpo calloso brillante
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.arc(cx + 4, cy + 4, W * 0.13, Math.PI * 1.08, Math.PI * 1.92);
-    ctx.stroke();
+    if (Math.abs(u) <= 0.28) {
+      // Línea media: cuerpo calloso, tronco encefálico, silla turca y cerebelo medial
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 6 * (1 - Math.abs(u) * 1.4);
+      ctx.beginPath();
+      ctx.arc(cx + 4, cy + 4, W * 0.13, Math.PI * 1.08, Math.PI * 1.92);
+      ctx.stroke();
 
-    // Tronco encefálico + puente + bulbo + cerebelo
-    ctx.fillStyle = '#64748b';
-    ctx.beginPath();
-    ctx.roundRect(cx - W * 0.02, cy + H * 0.06, W * 0.09, H * 0.28, 8);
-    ctx.fill();
-    ctx.fillStyle = '#475569';
-    ctx.beginPath();
-    ctx.ellipse(cx + W * 0.17, cy + H * 0.16, W * 0.11, H * 0.095, -0.2, 0, Math.PI * 2);
-    ctx.fill();
+      ctx.fillStyle = '#64748b';
+      drawRoundedRectPath(ctx, cx - W * 0.02, cy + H * 0.06, W * 0.09, H * 0.28, 8);
+      ctx.fill();
 
-    // Silla turca / hipófisis & AC-PC
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.arc(cx - W * 0.05, cy + H * 0.10, 4.5, 0, Math.PI * 2);
-    ctx.fill();
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.ellipse(cx + W * 0.17, cy + H * 0.16, W * 0.11, H * 0.095, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.arc(cx - W * 0.05, cy + H * 0.10, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (Math.abs(u) <= 0.62) {
+      // Parasagital: ventrículo lateral en C, lóbulo temporal / hipocampo y hemisferio cerebeloso
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.ellipse(cx + 4, cy - 6, W * 0.12, H * 0.055, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#64748b';
+      ctx.beginPath();
+      ctx.ellipse(cx - 8, cy + H * 0.08, W * 0.11, H * 0.05, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.ellipse(cx + W * 0.15, cy + H * 0.15, W * 0.09 * ellip, H * 0.075 * ellip, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Lateral cortical: surcos hemisféricos sin tronco
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.lineWidth = 2;
+      for (let s = -2; s <= 2; s++) {
+        ctx.beginPath();
+        ctx.arc(cx + 8 + s * 10, skullCy - 6, skullRx * 0.48, 0.4, Math.PI - 0.4);
+        ctx.stroke();
+      }
+    }
   } else if (plane === 'COR') {
-    // Cráneo coronal
+    // Cráneo coronal (u < 0 anterior, u = 0 medio, u > 0 posterior)
+    const rx = W * 0.31 * (0.55 + 0.45 * ellip);
+    const ry = H * 0.34 * (0.56 + 0.44 * ellip);
+    const cShiftY = u > 0.35 ? -10 : -6;
+
     ctx.fillStyle = '#334155';
     ctx.beginPath();
-    ctx.ellipse(cx, cy - 6, W * 0.31, H * 0.34, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy + cShiftY, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = Math.max(3, 5 * ellip);
     ctx.stroke();
 
     ctx.fillStyle = '#475569';
     ctx.beginPath();
-    ctx.ellipse(cx, cy - 6, W * 0.285, H * 0.315, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy + cShiftY, rx * 0.92, ry * 0.92, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Hoz cerebral y fisura interhemisférica
     ctx.strokeStyle = '#94a3b8';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(cx, cy - H * 0.34);
-    ctx.lineTo(cx, cy + H * 0.04);
+    ctx.moveTo(cx, cy + cShiftY - ry * 0.90);
+    ctx.lineTo(cx, cy + cShiftY + ry * 0.15);
     ctx.stroke();
 
-    // Ventrículos laterales en mariposa
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.ellipse(cx - 12, cy - 8, 8, 15, -0.28, 0, Math.PI * 2);
-    ctx.ellipse(cx + 12, cy - 8, 8, 15, 0.28, 0, Math.PI * 2);
-    ctx.fill();
+    if (u < -0.32) {
+      // Corte coronal anterior: lóbulos frontales, órbitas y cavidad nasal
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.ellipse(cx - rx * 0.36, cy + H * 0.14, W * 0.06, H * 0.055, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + rx * 0.36, cy + H * 0.14, W * 0.06, H * 0.055, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath();
+      ctx.arc(cx - rx * 0.36, cy + H * 0.14, W * 0.032, 0, Math.PI * 2);
+      ctx.arc(cx + rx * 0.36, cy + H * 0.14, W * 0.032, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(cx - 5, cy + H * 0.15, 10, H * 0.14);
+    } else if (u <= 0.35) {
+      // Corte coronal medio: ventrículos en mariposa, hipocampos, silla turca y peñascos/CAI
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.ellipse(cx - 12, cy - 8, 8, 15, -0.28, 0, Math.PI * 2);
+      ctx.ellipse(cx + 12, cy - 8, 8, 15, 0.28, 0, Math.PI * 2);
+      ctx.fill();
 
-    // Hipocampos y peñascos/CAI
-    ctx.fillStyle = '#64748b';
-    ctx.beginPath();
-    ctx.ellipse(cx - 28, cy + H * 0.10, 12, 8, 0.2, 0, Math.PI * 2);
-    ctx.ellipse(cx + 28, cy + H * 0.10, 12, 8, -0.2, 0, Math.PI * 2);
-    ctx.fill();
+      ctx.fillStyle = '#64748b';
+      ctx.beginPath();
+      ctx.ellipse(cx - 28, cy + H * 0.10, 12, 8, 0.2, 0, Math.PI * 2);
+      ctx.ellipse(cx + 28, cy + H * 0.10, 12, 8, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (u >= -0.25 && u <= 0.08) {
+        // Silla turca / quiasma e hipófisis
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + H * 0.12, 7, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (u >= 0.05) {
+        // Peñascos y conductos auditivos internos
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(cx - rx * 0.65, cy + H * 0.18);
+        ctx.lineTo(cx - 14, cy + H * 0.16);
+        ctx.moveTo(cx + rx * 0.65, cy + H * 0.18);
+        ctx.lineTo(cx + 14, cy + H * 0.16);
+        ctx.stroke();
+      }
+    } else {
+      // Corte coronal posterior: lóbulos occipitales, tentorio y cerebelo
+      ctx.fillStyle = '#64748b';
+      ctx.beginPath();
+      ctx.ellipse(cx - 18, cy + H * 0.14, rx * 0.34, ry * 0.24, 0.1, 0, Math.PI * 2);
+      ctx.ellipse(cx + 18, cy + H * 0.14, rx * 0.34, ry * 0.24, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(cx - rx * 0.65, cy + H * 0.05);
+      ctx.lineTo(cx, cy - H * 0.02);
+      ctx.lineTo(cx + rx * 0.65, cy + H * 0.05);
+      ctx.stroke();
+    }
   } else {
-    // Cráneo axial (A = arriba, P = abajo, R = izq, L = der)
+    // Cráneo axial (A = arriba, P = abajo, R = izq, L = der; u < 0 inferior/base, u > 0 vértex)
+    const rx = W * 0.30 * (0.58 + 0.42 * ellip);
+    const ry = H * 0.36 * (0.58 + 0.42 * ellip);
+
     ctx.fillStyle = '#334155';
     ctx.beginPath();
-    ctx.ellipse(cx, cy, W * 0.30, H * 0.36, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = Math.max(3, 5 * ellip);
     ctx.stroke();
 
-    // Globos oculares anteriores
-    ctx.fillStyle = '#94a3b8';
-    ctx.beginPath();
-    ctx.arc(cx - W * 0.10, cy - H * 0.32, W * 0.042, 0, Math.PI * 2);
-    ctx.arc(cx + W * 0.10, cy - H * 0.32, W * 0.042, 0, Math.PI * 2);
-    ctx.fill();
+    if (u < 0.12) {
+      // Globos oculares anteriores en niveles inferiores/medios
+      const eyeScale = u < -0.22 ? 1.05 : 0.85;
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath();
+      ctx.arc(cx - rx * 0.34, cy - ry * 0.88, W * 0.04 * eyeScale, 0, Math.PI * 2);
+      ctx.arc(cx + rx * 0.34, cy - ry * 0.88, W * 0.04 * eyeScale, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.fillStyle = '#475569';
     ctx.beginPath();
-    ctx.ellipse(cx, cy + 4, W * 0.27, H * 0.33, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy + 4, rx * 0.90, ry * 0.91, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Línea media (hoz)
     ctx.strokeStyle = '#94a3b8';
     ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.moveTo(cx, cy - H * 0.30);
-    ctx.lineTo(cx, cy + H * 0.34);
+    ctx.moveTo(cx, cy - ry * 0.83);
+    ctx.lineTo(cx, cy + ry * 0.88);
     ctx.stroke();
 
-    // Ventrículos laterales en X
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.ellipse(cx - 10, cy - 10, 6, 18, 0.35, 0, Math.PI * 2);
-    ctx.ellipse(cx + 10, cy - 10, 6, 18, -0.35, 0, Math.PI * 2);
-    ctx.ellipse(cx - 10, cy + 18, 5, 14, -0.35, 0, Math.PI * 2);
-    ctx.ellipse(cx + 10, cy + 18, 5, 14, 0.35, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Referencias anatómicas guía opcionales (específicas del caso clínico)
-  if (showLandmarks) {
-    ctx.strokeStyle = '#22d3ee';
-    ctx.fillStyle = '#22d3ee';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([4, 3]);
-    const lt = planCase?.landmarkType || 'acpc';
-    if (plane === 'SAG') {
-      const angRad = -((planCase?.targetSagAngleDeg || 0) * Math.PI) / 180;
-      const gx = (planCase?.targetCenter?.y ?? 0.5) * W;
-      const gy = (planCase?.targetCenter?.z ?? 0.5) * H;
+    if (u < -0.28) {
+      // Base de cráneo / fosa posterior: puente, cerebelo y peñascos/CAI
+      ctx.fillStyle = '#64748b';
       ctx.beginPath();
-      ctx.moveTo(gx - Math.cos(angRad) * 72, gy - Math.sin(angRad) * 72);
-      ctx.lineTo(gx + Math.cos(angRad) * 72, gy + Math.sin(angRad) * 72);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.font = 'bold 9.5px monospace';
-      const lbl = lt === 'hippocampus' ? 'Eje Hipocampo' : lt === 'sella' ? 'Silla Turca' : lt === 'orbit' ? 'Nervio Óptico' : lt === 'iac' ? 'Peñasco/CAI' : 'Línea AC-PC';
-      ctx.fillText(lbl, Math.max(8, gx - 34), Math.max(26, gy - 8));
-    } else if (plane === 'COR' || plane === 'AX') {
-      const gx = (planCase?.targetCenter?.x ?? 0.5) * W;
-      const gy = (plane === 'COR' ? (planCase?.targetCenter?.z ?? 0.5) : (planCase?.targetCenter?.y ?? 0.5)) * H;
+      ctx.ellipse(cx, cy + 2, W * 0.08, H * 0.07, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#334155';
       ctx.beginPath();
-      ctx.arc(gx, gy, 10, 0, Math.PI * 2);
+      ctx.ellipse(cx - 16, cy + H * 0.18, rx * 0.35, ry * 0.24, 0.2, 0, Math.PI * 2);
+      ctx.ellipse(cx + 16, cy + H * 0.18, rx * 0.35, ry * 0.24, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - rx * 0.65, cy + 8);
+      ctx.lineTo(cx - 12, cy + 2);
+      ctx.moveTo(cx + rx * 0.65, cy + 8);
+      ctx.lineTo(cx + 12, cy + 2);
       ctx.stroke();
-      ctx.setLineDash([]);
+    } else if (u <= 0.35) {
+      // Nivel medio: ventrículos laterales en X
+      const vScale = Math.max(0.55, 1 - Math.abs(u) * 0.8);
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.ellipse(cx - 10, cy - 10, 6 * vScale, 18 * vScale, 0.35, 0, Math.PI * 2);
+      ctx.ellipse(cx + 10, cy - 10, 6 * vScale, 18 * vScale, -0.35, 0, Math.PI * 2);
+      ctx.ellipse(cx - 10, cy + 18, 5 * vScale, 14 * vScale, -0.35, 0, Math.PI * 2);
+      ctx.ellipse(cx + 10, cy + 18, 5 * vScale, 14 * vScale, 0.35, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Cortes altos (centro semioval / convexidad): parénquima sin ventrículos ni órbitas
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.42)';
+      ctx.lineWidth = 1.8;
+      for (let k = -1; k <= 1; k += 2) {
+        ctx.beginPath();
+        ctx.ellipse(cx + k * rx * 0.34, cy, rx * 0.25, ry * 0.45, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
   }
 
   ctx.restore();
 }
 
+function drawMRIAnatomicalGuides(ctx, W, H, plane, planCase) {
+  if (!planCase) return;
+  ctx.save();
+  ctx.strokeStyle = '#22d3ee';
+  ctx.fillStyle = '#22d3ee';
+  ctx.lineWidth = 1.6;
+  ctx.setLineDash([4, 3]);
+  const lt = planCase?.landmarkType || 'acpc';
+  const planeMode = planCase?.planeMode || 'AXIAL';
+
+  if (plane === 'SAG') {
+    const angRad = -((planCase?.targetSagAngleDeg || 0) * Math.PI) / 180;
+    const gx = (planCase?.targetCenter?.y ?? 0.5) * W;
+    const gy = (planCase?.targetCenter?.z ?? 0.5) * H;
+    ctx.save();
+    ctx.translate(gx, gy);
+    ctx.rotate(angRad);
+    ctx.beginPath();
+    if (planeMode === 'CORONAL') {
+      // Cortes coronales apilados AP -> guía vertical rotada
+      ctx.moveTo(0, -68);
+      ctx.lineTo(0, 68);
+    } else if (planeMode === 'AXIAL') {
+      // Cortes axiales apilados SI -> guía horizontal rotada
+      ctx.moveTo(-72, 0);
+      ctx.lineTo(72, 0);
+    } else {
+      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+    }
+    ctx.stroke();
+    ctx.restore();
+    ctx.setLineDash([]);
+    ctx.font = 'bold 9.5px monospace';
+    const lbl = lt === 'hippocampus'
+      ? 'Eje Hipocampo'
+      : lt === 'sella'
+        ? 'Silla Turca'
+        : lt === 'orbit'
+          ? 'Nervio Óptico'
+          : lt === 'iac'
+            ? 'Peñasco/CAI'
+            : lt === 'midline'
+              ? 'Centro Sagital'
+              : 'Línea AC-PC';
+    ctx.fillText(lbl, Math.max(8, gx - 34), Math.max(28, gy - 10));
+  } else if (plane === 'COR' || plane === 'AX') {
+    const gx = (planCase?.targetCenter?.x ?? 0.5) * W;
+    const gy = (plane === 'COR' ? (planCase?.targetCenter?.z ?? 0.5) : (planCase?.targetCenter?.y ?? 0.5)) * H;
+    if (lt === 'midline' || planeMode === 'SAGITTAL') {
+      ctx.beginPath();
+      ctx.moveTo(gx, 26);
+      ctx.lineTo(gx, H - 24);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(gx, gy, 10, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  ctx.restore();
+}
+
+function drawMillimeterRuler(ctx, W, H) {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.36)';
+  ctx.lineWidth = 1;
+  for (let mm = -100; mm <= 100; mm += 20) {
+    const posPx = ((mm + 130) / 260) * W;
+    const tick = mm % 60 === 0 ? 6 : 3;
+    if (posPx > 20 && posPx < H - 20) {
+      ctx.beginPath();
+      ctx.moveTo(W - tick, posPx);
+      ctx.lineTo(W, posPx);
+      ctx.stroke();
+    }
+    if (posPx > 14 && posPx < W - 14) {
+      ctx.beginPath();
+      ctx.moveTo(posPx, H - 18 - tick);
+      ctx.lineTo(posPx, H - 18);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function getHandleColorForParam(paramName) {
+  if (paramName === 'fovXMm') return '#22d3ee';
+  if (paramName === 'fovYMm') return '#f59e0b';
+  return '#facc15';
+}
+
 export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = {}) {
   if (!canvas || !state) return;
+  const planeKey = normalizePlaneKey(plane) || 'AX';
   const ctx = canvas.getContext('2d');
   const W = canvas.width;
   const H = canvas.height;
-  const geom = getPlaneBoxGeometry(canvas, plane, state);
+  const geom = getPlaneBoxGeometry(canvas, planeKey, state);
+  const sliceIdx = clampVal(
+    Math.round(Number(state.localizerSlices?.[planeKey] ?? LOCALIZER_SLICE_CENTER)),
+    1,
+    LOCALIZER_SLICE_COUNT
+  );
+  const posMm = computeLocalizerSlicePosMm(sliceIdx);
+  const wl = computeWindowLevelFilter(state.windowWidth, state.windowLevel);
 
   ctx.fillStyle = '#040812';
   ctx.fillRect(0, 0, W, H);
@@ -471,25 +810,47 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
   }
 
-  const custom = CUSTOM_PLANE_IMAGES[plane];
+  // Fondo anatómico o imagen personalizada con filtro Window/Level aplicado solo a la imagen
+  ctx.save();
+  if ('filter' in ctx) ctx.filter = wl.cssFilter;
+  const custom = CUSTOM_PLANE_IMAGES[planeKey];
   if (custom) {
-    ctx.save();
-    ctx.globalAlpha = 0.92;
-    ctx.drawImage(custom, 14, 18, W - 28, H - 36);
-    ctx.restore();
+    const padX = 10;
+    const padTop = 19;
+    const padBot = 19;
+    const availW = Math.max(10, W - padX * 2);
+    const availH = Math.max(10, H - padTop - padBot);
+    const imgW = custom.naturalWidth || custom.width || availW;
+    const imgH = custom.naturalHeight || custom.height || availH;
+    const scale = Math.min(availW / Math.max(1, imgW), availH / Math.max(1, imgH));
+    const dw = imgW * scale;
+    const dh = imgH * scale;
+    const dx = padX + (availW - dw) * 0.5;
+    const dy = padTop + (availH - dh) * 0.5;
+    ctx.globalAlpha = 0.94;
+    ctx.drawImage(custom, dx, dy, dw, dh);
   } else {
-    drawProceduralBrain(ctx, W, H, plane, planCase, !!state.showLandmarks);
+    drawProceduralBrain(ctx, W, H, planeKey, sliceIdx);
+  }
+  ctx.restore();
+  if ('filter' in ctx) ctx.filter = 'none';
+
+  drawMillimeterRuler(ctx, W, H);
+
+  // Referencias anatómicas guía siempre visibles sobre fondo procedural o imagen cargada
+  if (state.showLandmarks) {
+    drawMRIAnatomicalGuides(ctx, W, H, planeKey, planCase);
   }
 
   // Etiquetas de orientación anatómica (A/P/S/I/R/L)
   ctx.fillStyle = 'rgba(148, 163, 184, 0.85)';
   ctx.font = 'bold 10px monospace';
-  if (plane === 'SAG') {
+  if (planeKey === 'SAG') {
     ctx.fillText('S', W * 0.5 - 3, 28);
     ctx.fillText('I', W * 0.5 - 2, H - 22);
     ctx.fillText('A', 8, H * 0.5);
     ctx.fillText('P', W - 16, H * 0.5);
-  } else if (plane === 'COR') {
+  } else if (planeKey === 'COR') {
     ctx.fillText('S', W * 0.5 - 3, 28);
     ctx.fillText('I', W * 0.5 - 2, H - 22);
     ctx.fillText('R', 8, H * 0.5);
@@ -512,11 +873,11 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
   ctx.fillRect(rx, ry, geom.w, geom.h);
 
   // Líneas de cortes individuales cuando se observa de canto
-  if (!geom.isInPlane) {
+  if (geom.sliceDrawMode !== 'inplane') {
     const nSlices = Math.min(28, Math.max(4, Number(state.slicesCount) || 20));
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.42)';
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.44)';
     ctx.lineWidth = 0.9;
-    const isVertStack = state.planeMode === 'SAGITTAL';
+    const isVertStack = geom.sliceDrawMode === 'slices_v';
     for (let i = 0; i < nSlices; i++) {
       const f = nSlices === 1 ? 0.5 : i / (nSlices - 1);
       ctx.beginPath();
@@ -535,7 +896,7 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
     ctx.lineWidth = 1.4;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
-    if ((state.phaseAxis === 'RL' && plane !== 'SAG') || (state.phaseAxis === 'AP' && plane === 'SAG')) {
+    if ((state.phaseAxis === 'RL' && planeKey !== 'SAG') || (state.phaseAxis === 'AP' && planeKey === 'SAG')) {
       ctx.moveTo(-geom.halfW + 6, 0); ctx.lineTo(geom.halfW - 6, 0);
     } else {
       ctx.moveTo(0, -geom.halfH + 6); ctx.lineTo(0, geom.halfH - 6);
@@ -548,15 +909,41 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
   ctx.lineWidth = 2;
   ctx.strokeRect(rx, ry, geom.w, geom.h);
 
+  // Manillas cuadradas de borde para FOV / Cobertura
+  const activePart = opts?.activePart || null;
+  const hoverPart = opts?.hoverPart || null;
+  const wCol = getHandleColorForParam(geom.widthParam);
+  const hCol = getHandleColorForParam(geom.heightParam);
+
+  const drawEdgeHandle = (partName, hx, hy, color) => {
+    const isHot = activePart === partName || hoverPart === partName;
+    const sz = isHot ? 9.5 : 7.5;
+    ctx.fillStyle = isHot ? '#ffffff' : color;
+    ctx.fillRect(hx - sz * 0.5, hy - sz * 0.5, sz, sz);
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(hx - sz * 0.5, hy - sz * 0.5, sz, sz);
+  };
+  drawEdgeHandle('top', 0, ry, hCol);
+  drawEdgeHandle('bottom', 0, -ry, hCol);
+  drawEdgeHandle('left', rx, 0, wCol);
+  drawEdgeHandle('right', -rx, 0, wCol);
+
   // Tallo + manilla de rotación superior
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
   ctx.moveTo(0, ry);
   ctx.lineTo(0, ry - 16);
   ctx.stroke();
-  ctx.fillStyle = '#facc15';
+  const rotHot = activePart === 'rotate' || hoverPart === 'rotate';
+  ctx.fillStyle = rotHot ? '#ffffff' : '#facc15';
   ctx.beginPath();
-  ctx.arc(0, ry - 16, 4.8, 0, Math.PI * 2);
+  ctx.arc(0, ry - 16, rotHot ? 5.6 : 4.8, 0, Math.PI * 2);
   ctx.fill();
+  ctx.strokeStyle = '#090d16';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
 
   // Cruz central de arrastre
   ctx.strokeStyle = '#22d3ee';
@@ -570,8 +957,8 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
   // Línea cruzada sincronizada cuando el usuario pasa el puntero por cualquier vista
   const sync = opts?.syncNorm;
   if (sync && Number.isFinite(sync.x) && Number.isFinite(sync.y) && Number.isFinite(sync.z)) {
-    const sx = (plane === 'SAG' ? sync.y : sync.x) * W;
-    const sy = (plane === 'AX' ? sync.y : sync.z) * H;
+    const sx = (planeKey === 'SAG' ? sync.y : sync.x) * W;
+    const sy = (planeKey === 'AX' ? sync.y : sync.z) * H;
     ctx.save();
     ctx.strokeStyle = 'rgba(34, 211, 238, 0.72)';
     ctx.lineWidth = 1;
@@ -588,18 +975,41 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
   ctx.fillRect(0, 0, W, 19);
   ctx.fillStyle = geom.isInPlane ? '#f472b6' : '#38bdf8';
   ctx.font = 'bold 10px monospace';
-  const planeLabel = plane === 'SAG' ? 'SAGITAL' : plane === 'COR' ? 'CORONAL' : 'AXIAL';
+  const planeLabel = planeKey === 'SAG' ? 'SAGITAL' : planeKey === 'COR' ? 'CORONAL' : 'AXIAL';
   ctx.fillText(geom.isInPlane ? `${planeLabel} (PLANO ACTIVO)` : planeLabel, 7, 13);
 
-  const angVal = plane === 'SAG' ? (state.sagAngleDeg || 0) : plane === 'COR' ? (state.corAngleDeg || 0) : (state.axAngleDeg || 0);
+  const angVal = planeKey === 'SAG' ? (state.sagAngleDeg || 0) : planeKey === 'COR' ? (state.corAngleDeg || 0) : (state.axAngleDeg || 0);
   ctx.fillStyle = '#facc15';
   ctx.textAlign = 'right';
   ctx.fillText(`${angVal >= 0 ? '+' : ''}${Math.round(angVal)}°`, W - 7, 13);
   ctx.textAlign = 'left';
 
+  // Sello PACS de corte actual IMA X/21 (±mm)
+  const imaText = `IMA ${sliceIdx}/${LOCALIZER_SLICE_COUNT} (${posMm >= 0 ? '+' : ''}${posMm}mm)`;
+  ctx.font = 'bold 9px monospace';
+  const imaW = ctx.measureText(imaText).width + 8;
+  ctx.fillStyle = 'rgba(4, 7, 18, 0.76)';
+  ctx.fillRect(4, 21, imaW, 14);
+  ctx.fillStyle = custom ? '#a78bfa' : '#94a3b8';
+  ctx.fillText(imaText, 8, 31);
+
+  if (opts?.dragBadge) {
+    const bText = String(opts.dragBadge);
+    ctx.font = 'bold 9.5px monospace';
+    const bw = ctx.measureText(bText).width + 10;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+    ctx.fillRect(W - bw - 5, 21, bw, 15);
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.7)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(W - bw - 5, 21, bw, 15);
+    ctx.fillStyle = '#67e8f9';
+    ctx.fillText(bText, W - bw, 32);
+  }
+
   ctx.fillStyle = 'rgba(4, 7, 18, 0.88)';
   ctx.fillRect(0, H - 18, W, 18);
-  const aliasWarn = Number(state.fovYMm) < 155;
+  const aliasMin = (planCase?.fovYMm ?? 180) - 25;
+  const aliasWarn = Number(state.fovYMm) < aliasMin;
   ctx.fillStyle = aliasWarn ? '#fbbf24' : '#cbd5e1';
   ctx.font = 'bold 9.5px monospace';
   ctx.fillText(
@@ -614,14 +1024,27 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
 export function hitTestMRIPlane(canvas, plane, px, py, state) {
   if (!canvas || !state) return null;
   const geom = getPlaneBoxGeometry(canvas, plane, state);
-  if (Math.hypot(px - geom.rotateHandle.x, py - geom.rotateHandle.y) <= 13) return 'rotate';
+  const { handles } = geom;
+  const dist = (a, b) => Math.hypot(px - a.x, py - a.y);
+
+  if (dist(handles.rotate) <= 13) return 'rotate';
+  if (dist(handles.top) <= 12) return 'top';
+  if (dist(handles.bottom) <= 12) return 'bottom';
+  if (dist(handles.left) <= 12) return 'left';
+  if (dist(handles.right) <= 12) return 'right';
+
   const dx = px - geom.cx;
   const dy = py - geom.cy;
   const c = Math.cos(-geom.angleRad);
   const s = Math.sin(-geom.angleRad);
   const lx = dx * c - dy * s;
   const ly = dx * s + dy * c;
-  if (Math.abs(lx) <= geom.halfW + 6 && Math.abs(ly) <= geom.halfH + 6) return 'move';
+
+  if (Math.abs(lx) <= geom.halfW + 6 && Math.abs(ly + geom.halfH) <= 7) return 'top';
+  if (Math.abs(lx) <= geom.halfW + 6 && Math.abs(ly - geom.halfH) <= 7) return 'bottom';
+  if (Math.abs(ly) <= geom.halfH + 6 && Math.abs(lx + geom.halfW) <= 7) return 'left';
+  if (Math.abs(ly) <= geom.halfH + 6 && Math.abs(lx - geom.halfW) <= 7) return 'right';
+  if (Math.abs(lx) <= geom.halfW && Math.abs(ly) <= geom.halfH) return 'move';
   return null;
 }
 
@@ -635,22 +1058,87 @@ export function getPlaneHoverNorm(canvas, plane, px, py, state) {
 }
 
 export function applyMRIPlaneDrag(plane, part, px, py, dragStart, canvas, state) {
-  const geom = getPlaneBoxGeometry(canvas, plane, state);
+  const planeKey = normalizePlaneKey(plane) || 'AX';
+  const geom = getPlaneBoxGeometry(canvas, planeKey, state);
+  const W = canvas?.width || 248;
+  const H = canvas?.height || 248;
+  const clampN = (v) => Math.max(0.22, Math.min(0.78, Math.round(v * 1000) / 1000));
+
   if (part === 'rotate') {
-    const ang = Math.atan2(py - geom.cy, px - geom.cx);
+    const refCx = Number.isFinite(dragStart?.cx) ? dragStart.cx : geom.cx;
+    const refCy = Number.isFinite(dragStart?.cy) ? dragStart.cy : geom.cy;
+    const ang = Math.atan2(py - refCy, px - refCx);
     const deg = Math.max(-45, Math.min(45, Math.round(-((ang + Math.PI / 2) * 180) / Math.PI)));
-    if (plane === 'SAG') return { sagAngleDeg: deg };
-    if (plane === 'COR') return { corAngleDeg: deg };
+    if (planeKey === 'SAG') return { sagAngleDeg: deg };
+    if (planeKey === 'COR') return { corAngleDeg: deg };
     return { axAngleDeg: deg };
   }
+
+  if (part === 'left' || part === 'right' || part === 'top' || part === 'bottom') {
+    const base = (dragStart && Number.isFinite(dragStart.cx) && dragStart.widthParam) ? dragStart : geom;
+    const dx = px - base.cx;
+    const dy = py - base.cy;
+    const cosNeg = Math.cos(-base.angleRad);
+    const sinNeg = Math.sin(-base.angleRad);
+    const lx = dx * cosNeg - dy * sinNeg;
+    const ly = dx * sinNeg + dy * cosNeg;
+
+    const isHorizontal = part === 'left' || part === 'right';
+    const param = isHorizontal ? base.widthParam : base.heightParam;
+    const origHalf = isHorizontal ? base.halfW : base.halfH;
+    const origSpanPx = isHorizontal ? base.w : base.h;
+    const sign = (part === 'right' || part === 'bottom') ? 1 : -1;
+
+    const rawSpanPx = isHorizontal
+      ? Math.max(16, part === 'right' ? (lx + origHalf) : (origHalf - lx))
+      : Math.max(16, part === 'bottom' ? (ly + origHalf) : (origHalf - ly));
+    const rawSpanMm = rawSpanPx / base.pxPerMm;
+
+    let nextVal = 0;
+    let appliedMm = 0;
+    if (param === 'fovXMm') {
+      nextVal = clampVal(Math.round(rawSpanMm / 5) * 5, 120, 260);
+      appliedMm = nextVal;
+    } else if (param === 'fovYMm') {
+      nextVal = clampVal(Math.round(rawSpanMm / 5) * 5, 110, 260);
+      appliedMm = nextVal;
+    } else {
+      const thick = Math.max(0.5, Number(dragStart?.sliceMm ?? state?.sliceMm) || 4.0);
+      const gap = Math.max(0, Number(dragStart?.sliceGapMm ?? state?.sliceGapMm) ?? 0.8);
+      nextVal = clampVal(Math.round((rawSpanMm + gap) / (thick + gap)), 8, 40);
+      appliedMm = nextVal * thick + Math.max(0, nextVal - 1) * gap;
+    }
+
+    const minPx = param === 'slicesCount' ? 20 : 52;
+    const appliedPx = Math.max(minPx, appliedMm * base.pxPerMm);
+    const dLocal = (appliedPx - origSpanPx) * 0.5 * sign;
+    const dLocalX = isHorizontal ? dLocal : 0;
+    const dLocalY = isHorizontal ? 0 : dLocal;
+
+    const cosPos = Math.cos(base.angleRad);
+    const sinPos = Math.sin(base.angleRad);
+    const worldDx = dLocalX * cosPos - dLocalY * sinPos;
+    const worldDy = dLocalX * sinPos + dLocalY * cosPos;
+
+    const hKey = base.hCenterKey;
+    const vKey = base.vCenterKey;
+    const baseH = Number.isFinite(Number(dragStart?.[hKey])) ? Number(dragStart[hKey]) : (state?.[hKey] ?? 0.5);
+    const baseV = Number.isFinite(Number(dragStart?.[vKey])) ? Number(dragStart[vKey]) : (state?.[vKey] ?? 0.5);
+
+    return {
+      [param]: nextVal,
+      [hKey]: clampN(baseH + worldDx / W),
+      [vKey]: clampN(baseV + worldDy / H),
+    };
+  }
+
   if (part === 'move' && dragStart) {
-    const dh = (px - dragStart.px) / canvas.width;
-    const dv = (py - dragStart.py) / canvas.height;
-    const clampN = (v) => Math.max(0.22, Math.min(0.78, Math.round(v * 100) / 100));
-    if (plane === 'SAG') {
+    const dh = (px - dragStart.px) / W;
+    const dv = (py - dragStart.py) / H;
+    if (planeKey === 'SAG') {
       return { centerY: clampN((dragStart.centerY ?? 0.5) + dh), centerZ: clampN((dragStart.centerZ ?? 0.5) + dv) };
     }
-    if (plane === 'COR') {
+    if (planeKey === 'COR') {
       return { centerX: clampN((dragStart.centerX ?? 0.5) + dh), centerZ: clampN((dragStart.centerZ ?? 0.5) + dv) };
     }
     return { centerX: clampN((dragStart.centerX ?? 0.5) + dh), centerY: clampN((dragStart.centerY ?? 0.5) + dv) };
