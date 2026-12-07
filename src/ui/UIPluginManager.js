@@ -236,6 +236,8 @@ export class UIPluginManager {
       return;
     }
 
+    const totalCases = this.save?.getProgressSummary?.()?.totalCases ?? 43;
+
     const popover = document.createElement('div');
     popover.id = 'uiPluginsPopover';
     popover.className = 'plugins-popover ui-panel hidden';
@@ -268,7 +270,7 @@ export class UIPluginManager {
         </button>
         <button type="button" class="btn-secondary plugins-preset-btn" data-uip-preset="progress">
           <span>📊 Progreso clínico</span>
-          <small>43 casos</small>
+          <small>${totalCases} casos</small>
         </button>
       </div>
     `;
@@ -286,30 +288,30 @@ export class UIPluginManager {
     };
 
     popover.querySelector('[data-uip-action="close"]')?.addEventListener('click', () => {
-      this.audio?.click?.();
+      this.audio?.play?.('click');
       this.closeMenu();
     });
 
     this._presetEls.cameraBtn?.addEventListener('click', () => {
-      this.audio?.click?.();
+      this.audio?.play?.('click');
       this._api?.cycleCameraPreset?.();
       this._syncMenuUI(this._getCurrentSnapshot());
     });
 
     this._presetEls.lightingBtn?.addEventListener('click', () => {
-      this.audio?.click?.();
+      this.audio?.play?.('click');
       this._api?.cycleLightingPreset?.();
       this._syncMenuUI(this._getCurrentSnapshot());
     });
 
     this._presetEls.hudBtn?.addEventListener('click', () => {
-      this.audio?.click?.();
+      this.audio?.play?.('click');
       this._api?.toggleHudCompact?.();
       this._syncMenuUI(this._getCurrentSnapshot());
     });
 
     this._presetEls.progressBtn?.addEventListener('click', () => {
-      this.audio?.click?.();
+      this.audio?.play?.('click');
       this.closeMenu();
       this.emit('openProgress', this._getCurrentSnapshot());
     });
@@ -320,7 +322,7 @@ export class UIPluginManager {
     this._boundDocPointerDown = (e) => {
       if (!this._menuOpen || !this._popoverEl) return;
       const target = e.target;
-      if (target && (this._popoverEl.contains(target) || target.closest?.('#btnOpenPlugins'))) {
+      if (target && (this._popoverEl.contains(target) || target.closest?.('#btnOpenPlugins, #btnHubOpenPlugins'))) {
         return;
       }
       this.closeMenu();
@@ -373,7 +375,7 @@ export class UIPluginManager {
       checkbox.checked = item.enabled;
       checkbox.setAttribute('aria-label', `Activar ${item.name}`);
       checkbox.addEventListener('change', () => {
-        this.audio?.click?.();
+        this.audio?.play?.('click');
         const next = this.setEnabled(item.id, checkbox.checked);
         this.onNotify?.(`${item.icon} ${item.name}: ${next ? 'activado' : 'desactivado'}`, 1600);
       });

@@ -20,10 +20,15 @@ export const DEFAULT_WINDOW_LEVEL = 50;
 const CUSTOM_PLANE_IMAGES = { SAG: null, COR: null, AX: null };
 const BUILTIN_ANATOMY_SHEETS = {};
 const BUILTIN_RESULT_ATLASES = { brain: null, body: null, body2: null };
+const MRI_ATLAS_SOURCES = {
+  brain: MRI_RESULT_ATLAS_META.src,
+  body: MRI_BODY_RESULT_ATLAS_META.src,
+  body2: MRI_BODY2_RESULT_ATLAS_META.src,
+};
 const _preloadedAnatomies = new Set();
+const _preloadedAtlases = new Set();
 const _onLoadListeners = new Set();
 const _pendingImages = new Set();
-let _atlasesPreloaded = false;
 
 function normalizePlaneKey(plane) {
   const key = String(plane || '').toUpperCase();
@@ -59,6 +64,12 @@ export function hasBuiltinMRIResultAtlas(anatomy = 'brain') {
   return Boolean(BUILTIN_RESULT_ATLASES[atlasKey]);
 }
 
+export function offMRIDatasetLoad(fn) {
+  if (typeof fn === 'function') {
+    _onLoadListeners.delete(fn);
+  }
+}
+
 function notifyMRIListeners(kind, detail, anatKey) {
   for (const fn of _onLoadListeners) {
     try {
@@ -81,6 +92,7 @@ export function preloadMRIDatasetForAnatomy(anatomy = 'brain', onLoad) {
     _preloadedAnatomies.add(anatKey);
     BUILTIN_ANATOMY_SHEETS[anatKey] = BUILTIN_ANATOMY_SHEETS[anatKey] || { SAG: null, COR: null, AX: null };
     for (const [plane, src] of Object.entries(anatMeta.sheets || {})) {
+      if (BUILTIN_ANATOMY_SHEETS[anatKey][plane]) continue;
       const img = new Image();
       _pendingImages.add(img);
       img.onload = () => {
@@ -96,31 +108,27 @@ export function preloadMRIDatasetForAnatomy(anatomy = 'brain', onLoad) {
     }
   }
 
-  if (!_atlasesPreloaded) {
-    _atlasesPreloaded = true;
-    const atlasEntries = [
-      ['brain', MRI_RESULT_ATLAS_META.src],
-      ['body', MRI_BODY_RESULT_ATLAS_META.src],
-      ['body2', MRI_BODY2_RESULT_ATLAS_META.src],
-    ];
-    for (const [atlasKey, src] of atlasEntries) {
-      const atlasImg = new Image();
-      _pendingImages.add(atlasImg);
-      atlasImg.onload = () => {
-        _pendingImages.delete(atlasImg);
-        BUILTIN_RESULT_ATLASES[atlasKey] = atlasImg;
-        notifyMRIListeners('atlas', atlasKey, anatKey);
-      };
-      atlasImg.onerror = () => {
-        _pendingImages.delete(atlasImg);
-        _atlasesPreloaded = false;
-      };
-      atlasImg.src = src;
-    }
+  const atlasKey = anatMeta?.atlasKey || 'brain';
+  const atlasSrc = MRI_ATLAS_SOURCES[atlasKey];
+  if (atlasSrc && !_preloadedAtlases.has(atlasKey)) {
+    _preloadedAtlases.add(atlasKey);
+    const atlasImg = new Image();
+    _pendingImages.add(atlasImg);
+    atlasImg.onload = () => {
+      _pendingImages.delete(atlasImg);
+      BUILTIN_RESULT_ATLASES[atlasKey] = atlasImg;
+      notifyMRIListeners('atlas', atlasKey, anatKey);
+    };
+    atlasImg.onerror = () => {
+      _pendingImages.delete(atlasImg);
+      _preloadedAtlases.delete(atlasKey);
+    };
+    atlasImg.src = atlasSrc;
   }
 }
 
 export function preloadDefaultMRIDatasets(onLoad) {
+  if (typeof Image === 'undefined') return;
   if (typeof onLoad === 'function') {
     _onLoadListeners.add(onLoad);
   }

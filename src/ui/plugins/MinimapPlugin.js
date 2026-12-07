@@ -15,10 +15,10 @@ const STATION_META = {
   order: { short: 'Orden Médica', color: '#38bdf8', wing: 'tc', x: -3.2, z: 4.3 },
   gantry: { short: 'Escáner TC', color: '#facc15', wing: 'tc', x: 0.95, z: -1.35 },
   console: { short: 'Consola TC', color: '#34d399', wing: 'tc', x: 7.4, z: -2.5 },
-  wardrobe: { short: 'Vestuario', color: '#818cf8', wing: 'tc', x: -6.1, z: 5.2 },
-  'mri-gantry': { short: 'PosiCoil RM', color: '#a855f7', wing: 'rm', x: 19.4, z: -0.8 },
-  'mri-console': { short: 'Planificador RM', color: '#ec4899', wing: 'rm', x: 14.2, z: -2.2 },
-  'mri-wardrobe': { short: 'Vestuario RM', color: '#818cf8', wing: 'rm', x: 12.6, z: 5.2 },
+  wardrobe: { short: 'Vestuario', color: '#94a3b8', wing: 'tc', x: -6.1, z: 5.2 },
+  'mri-gantry': { short: 'PosiCoil RM', color: '#f59e0b', wing: 'rm', x: 19.4, z: -0.8 },
+  'mri-console': { short: 'Planificador RM', color: '#2dd4bf', wing: 'rm', x: 14.2, z: -2.2 },
+  'mri-wardrobe': { short: 'Vestuario RM', color: '#fbbf24', wing: 'rm', x: 12.6, z: 5.2 },
 };
 
 const FALLBACK_STATIONS = Object.entries(STATION_META).map(([id, m]) => ({
@@ -200,50 +200,50 @@ export function createMinimapPlugin() {
 
     // 1. Fondo clínico oscuro
     ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
-    ctx.fillStyle = '#070e1c';
+    ctx.fillStyle = '#090e1a';
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
     ctx.lineCap = 'square';
 
     if (isRM) {
       // Mundo RM 3.0T aislado (X: 11.25..26.5)
-      fillWorldRect(minX, minZ, 17.2, maxZ, 'rgba(139, 92, 246, 0.13)', null, 1, bounds); // Zona III
-      fillWorldRect(17.2, minZ, maxX, maxZ, 'rgba(192, 132, 252, 0.14)', null, 1, bounds); // Zona IV
-      fillWorldRect(minX, minZ, maxX, maxZ, null, 'rgba(192, 132, 252, 0.65)', 1.4, bounds);
+      fillWorldRect(minX, minZ, 17.2, maxZ, 'rgba(45, 212, 191, 0.11)', null, 1, bounds); // Zona III
+      fillWorldRect(17.2, minZ, maxX, maxZ, 'rgba(245, 158, 11, 0.13)', null, 1, bounds); // Zona IV
+      fillWorldRect(minX, minZ, maxX, maxZ, null, 'rgba(245, 158, 11, 0.62)', 1.4, bounds);
 
       // Muro X = 17.2 (Zona III <-> Zona IV Imán, ventana Faraday Z -6.0..1.0, puerta RF Z 2.0..4.6)
-      ctx.strokeStyle = 'rgba(216, 180, 254, 0.78)';
+      ctx.strokeStyle = 'rgba(203, 213, 225, 0.78)';
       ctx.lineWidth = 1.6;
       drawLine(17.2, minZ, 17.2, -6.0, bounds);
       drawLine(17.2, 1.0, 17.2, 2.0, bounds);
       drawLine(17.2, 4.6, 17.2, maxZ, bounds);
       // Ventana RF cobre
-      ctx.strokeStyle = 'rgba(245, 158, 11, 0.78)';
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.85)';
       ctx.lineWidth = 1.5;
       drawLine(17.2, -6.0, 17.2, 1.0, bounds);
 
       // Etiquetas de zonas RM
-      ctx.font = '700 8px "Segoe UI", system-ui, sans-serif';
+      ctx.font = '700 8px "Inter", "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       const lblZ3 = projectWorldToMinimap(14.2, -6.5, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
       const lblZ4 = projectWorldToMinimap(21.9, -6.5, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
-      ctx.fillStyle = 'rgba(244, 114, 182, 0.85)';
+      ctx.fillStyle = 'rgba(45, 212, 191, 0.88)';
       ctx.fillText('RM ZONA III', lblZ3.px, lblZ3.py + 1);
-      ctx.fillStyle = 'rgba(216, 180, 254, 0.88)';
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.90)';
       ctx.fillText('IMÁN 3.0T · Z-IV', lblZ4.px, lblZ4.py + 1);
 
       // Perímetro 5 Gauss + Imán RM 3.0T + camilla
       ctx.save();
       ctx.setLineDash([2, 2]);
-      fillWorldRect(18.9, -4.4, 25.1, 2.0, null, 'rgba(250, 204, 21, 0.4)', 1.0, bounds);
+      fillWorldRect(18.9, -4.4, 25.1, 2.0, null, 'rgba(251, 191, 36, 0.45)', 1.0, bounds);
       ctx.restore();
-      fillWorldRect(20.7, -3.4, 23.3, -1.0, 'rgba(168, 85, 247, 0.28)', 'rgba(216, 180, 254, 0.88)', 1.2, bounds);
-      fillWorldRect(21.55, -1.0, 22.45, 1.2, 'rgba(148, 163, 184, 0.32)', 'rgba(192, 132, 252, 0.65)', 0.9, bounds);
+      fillWorldRect(20.7, -3.4, 23.3, -1.0, 'rgba(245, 158, 11, 0.24)', 'rgba(251, 191, 36, 0.88)', 1.2, bounds);
+      fillWorldRect(21.55, -1.0, 22.45, 1.2, 'rgba(148, 163, 184, 0.32)', 'rgba(245, 158, 11, 0.65)', 0.9, bounds);
       const mriCenter = projectWorldToMinimap(22.0, -2.2, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
       ctx.beginPath();
       ctx.arc(mriCenter.px, mriCenter.py, 3.4, 0, Math.PI * 2);
-      ctx.fillStyle = '#c084fc';
+      ctx.fillStyle = '#f59e0b';
       ctx.fill();
     } else {
       // Mundo TC aislado (X: -8..+11.25)
@@ -263,7 +263,7 @@ export function createMinimapPlugin() {
       drawLine(4.2, -5.8, 4.2, 0.8, bounds);
 
       // Etiquetas de zonas TC
-      ctx.font = '700 8px "Segoe UI", system-ui, sans-serif';
+      ctx.font = '700 8px "Inter", "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       const lblTC = projectWorldToMinimap(-1.9, -6.5, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
@@ -289,7 +289,7 @@ export function createMinimapPlugin() {
       const tProj = projectWorldToMinimap(activeStation.x, activeStation.z, CANVAS_W, CANVAS_H, CANVAS_PAD, bounds);
       ctx.save();
       ctx.strokeStyle = isRM
-        ? 'rgba(232, 121, 249, 0.72)'
+        ? 'rgba(251, 191, 36, 0.78)'
         : 'rgba(56, 189, 248, 0.75)';
       ctx.lineWidth = 1.4;
       ctx.setLineDash([4, 3]);
@@ -311,7 +311,7 @@ export function createMinimapPlugin() {
         ctx.beginPath();
         ctx.arc(sProj.px, sProj.py, 5.2 + pulse * 4.5, 0, Math.PI * 2);
         ctx.strokeStyle = isRM
-          ? `rgba(232, 121, 249, ${0.85 - pulse * 0.55})`
+          ? `rgba(245, 158, 11, ${0.88 - pulse * 0.55})`
           : `rgba(56, 189, 248, ${0.88 - pulse * 0.55})`;
         ctx.lineWidth = 1.6;
         ctx.stroke();

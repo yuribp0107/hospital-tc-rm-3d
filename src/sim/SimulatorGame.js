@@ -6,13 +6,11 @@ import { TouchControls } from '../core/TouchControls.js';
 import { CameraController, CAMERA_PRESETS } from '../core/CameraController.js';
 import { Audio } from '../core/Audio.js';
 import { Save } from '../core/Save.js';
-import { AssetLoader } from '../core/AssetLoader.js';
 import { PlayerController } from '../character/PlayerController.js';
 import { HospitalRoom, LIGHTING_PRESETS } from '../world/HospitalRoom.js';
 import { CT_CASES, DIFFICULTY_MODES, resetStateForCase, computeDoseMetrics } from './CTCases.js';
 import { evaluatePositioning } from './CTEvaluator.js';
-import { preloadDefaultScouts } from './ScoutRenderer.js';
-import { MRI_SIM_URLS, MRI_COILS, createInitialMRIState, applyMRIMessage } from './MRIBridge.js';
+import { preloadScoutForCase } from './ScoutRenderer.js';
 import {
   MRI_CASES,
   MRI_COIL_CATALOG,
@@ -28,7 +26,6 @@ import {
   DEFAULT_WINDOW_LEVEL,
   createInitialMRIPlanState,
   evaluateMRIPlanning,
-  preloadDefaultMRIDatasets,
   preloadMRIDatasetForAnatomy,
 } from './MRIPlannerRenderer.js';
 import { SimHUD } from '../ui/SimHUD.js';
@@ -42,14 +39,6 @@ import { createProgressTrackerPlugin } from '../ui/plugins/ProgressTrackerPlugin
 const VALID_KV = new Set([80, 100, 120, 140]);
 const VALID_PHASES = new Set(['none', 'arterial', 'portal']);
 const LIGHTING_PRESET_ORDER = ['clinical_day', 'night_shift', 'high_contrast'];
-const MRI_COIL_TABLE_Z = {
-  head: -1.32,
-  body: -2.06,
-  spine: -2.06,
-  shoulder: -1.88,
-  knee: -2.88,
-  none: 0,
-};
 
 export class SimulatorGame {
   constructor({ renderer, canvas }) {
@@ -64,7 +53,6 @@ export class SimulatorGame {
     this.cameraCtl = new CameraController(this.camera, this.input, this.physics);
     this.audio = new Audio();
     this.save = new Save();
-    this.assetLoader = new AssetLoader();
 
     this.ctx = {
       scene: this.scene,
@@ -109,12 +97,8 @@ export class SimulatorGame {
     this.mriPlanCaseIndex = 0;
     this._magnetTransparent = false;
     this._mriInspectCam = { theta: 0.95, phi: 1.08, radius: 3.35 };
-    this.mriState = {
-      ...createInitialMRIState(),
-      ...resetMRIStateForCase(MRI_CASES[0]),
-    };
+    this.mriState = resetMRIStateForCase(MRI_CASES[0]);
     this.mriPlanState = createInitialMRIPlanState(MRI_PLAN_CASES[0]);
-    this.mriUrls = MRI_SIM_URLS;
     this.activeWing = 'tc';
 
     this.simState = resetStateForCase(CT_CASES[0]);
@@ -122,6 +106,17 @@ export class SimulatorGame {
     this.hasPositioned = false;
     this._inspectCam = { theta: 0.9, phi: 1.08, radius: 3.1 };
     this._time = 0;
+
+    this._onMRIDatasetLoaded = (kind, _detail, loadedAnat) => this._handleMRIDatasetLoaded(kind, loadedAnat);
+    this._onCTScoutLoaded = (_caseId, view) => {
+      if (_caseId && this.currentCase?.id && _caseId !== this.currentCase.id) return;
+      if (this.mode === 'console') {
+        const dm = typeof computeDoseMetrics === 'function' ? computeDoseMetrics(this.simState, this.currentCase) : null;
+        this.hud.syncConsoleAll(this.currentCase, this.simState, dm);
+      } else if (view === 'AXIAL' && this.mode === 'results') {
+        this.hud.refreshCTResultsCanvases?.();
+      }
+    };
 
     this.hud = new SimHUD(document.getElementById('hud'), {
       input: this.input,
@@ -140,8 +135,6 @@ export class SimulatorGame {
       onRetry: () => this._retryCase(),
       onNextCase: () => this._nextCase(),
       onCloseStation: () => this._returnToWalk(),
-      onSelectMRICoil: (coilId) => this._handleSelectMRICoil(coilId),
-      onSelectMRITab: (tab) => this._handleSelectMRITab(tab),
       onTeleportWing: (wing) => this._teleportToWing(wing),
       onOpenMRI: (tab) => this._openMRIFromHUD(tab),
       onMRIPosChange: (patch) => this._updateMRIPosState(patch),
@@ -190,9 +183,6 @@ export class SimulatorGame {
       }
     };
     window.addEventListener('keydown', this._onCaptureKeyDown, true);
-
-    this._onWindowMessage = (e) => this._handleMRIMessage(e);
-    window.addEventListener('message', this._onWindowMessage);
   }
 
   get currentCase() {
@@ -270,7 +260,6 @@ export class SimulatorGame {
 
     // Inicializar estado RM 3.0T en la sala 3D y HUD
     this.room.updateMRI?.(this.mriState);
-    this.hud.syncMRIState?.(this.mriState);
     this.hud.setActiveWing?.(this.activeWing);
 
     // Sincronizar estado inicial de bata del personaje
@@ -303,18 +292,16 @@ export class SimulatorGame {
       this._openServiceHub({ previewWorld: initialWorld, silent: true });
     }
 
-    preloadDefaultScouts((_caseId, view) => {
-      if (this.mode === 'console') {
-        const dm = typeof computeDoseMetrics === 'function' ? computeDoseMetrics(this.simState, this.currentCase) : null;
-        this.hud.syncConsoleAll(this.currentCase, this.simState, dm);
-      } else if (view === 'AXIAL' && this.mode === 'results') {
-        this.hud.refreshCTResultsCanvases?.();
-      }
-    });
-
-    preloadDefaultMRIDatasets((kind, _detail, loadedAnat) => {
-      this._handleMRIDatasetLoaded(kind, loadedAnat);
-    });
+    preloadScoutForCase(this.currentCase.id, this._onCTScoutLoaded);
+    if (initialWorld === 'rm' || nextItem?.world === 'rm') {
+      const targetPlanId = nextItem?.world === 'rm'
+        ? (nextItem.track === 'planificador'
+          ? nextItem.caseId
+          : (nextItem.linkedPlanCaseId || getLinkedPlanCaseId(nextItem.caseId)))
+        : (getLinkedPlanCaseId(this.currentMRICase?.id) || this.currentMRIPlanCase?.id);
+      const targetAnatomy = MRI_PLAN_CASES.find((p) => p.id === targetPlanId)?.anatomy || 'brain';
+      this._ensureMRIAnatomyLoaded(targetAnatomy);
+    }
   }
 
   _handleMRIDatasetLoaded(kind, loadedAnat) {
@@ -333,9 +320,7 @@ export class SimulatorGame {
 
   _ensureMRIAnatomyLoaded(anatomy = 'brain') {
     const targetAnat = anatomy || 'brain';
-    preloadMRIDatasetForAnatomy(targetAnat, (kind, _detail, loadedAnat) => {
-      this._handleMRIDatasetLoaded(kind, loadedAnat);
-    });
+    preloadMRIDatasetForAnatomy(targetAnat, this._onMRIDatasetLoaded);
   }
 
   _getStationsSnapshot() {
@@ -630,7 +615,6 @@ export class SimulatorGame {
         const c = this.currentMRICase;
         const prevReady = this.mriState.planificadorReady;
         this.mriState = {
-          ...createInitialMRIState(),
           ...resetMRIStateForCase(c),
           planificadorReady: prevReady,
         };
@@ -708,7 +692,7 @@ export class SimulatorGame {
     if (this.activeWing !== 'tc') {
       this._switchWorld('tc', { silent: true });
     }
-    this.activeWorklistUid = `ct:${CT_CASES[idx].id}`;
+    this.activeWorklistUid = `tc:${CT_CASES[idx].id}`;
     this._loadCase(idx, false);
     this._openStation('order');
   }
@@ -725,11 +709,10 @@ export class SimulatorGame {
       this._switchWorld('rm', { silent: true });
     }
     this.mriCaseIndex = idx;
-    this.activeWorklistUid = `pos:${MRI_CASES[idx].id}`;
+    this.activeWorklistUid = `mri_pos:${MRI_CASES[idx].id}`;
     const c = this.currentMRICase;
     const prevReady = this.mriState.planificadorReady;
     this.mriState = {
-      ...createInitialMRIState(),
       ...resetMRIStateForCase(c),
       planificadorReady: prevReady,
     };
@@ -752,7 +735,7 @@ export class SimulatorGame {
       this._switchWorld('rm', { silent: true });
     }
     this.mriPlanCaseIndex = idx;
-    this.activeWorklistUid = `plan:${MRI_PLAN_CASES[idx].id}`;
+    this.activeWorklistUid = `mri_plan:${MRI_PLAN_CASES[idx].id}`;
     const c = this.currentMRIPlanCase;
     this._ensureMRIAnatomyLoaded(c.anatomy || 'brain');
     this.mriPlanState = createInitialMRIPlanState(c);
@@ -782,6 +765,8 @@ export class SimulatorGame {
     if (this.currentCase.patientProfile) {
       this.room.patient?.setPatientProfile?.(this.currentCase.patientProfile);
     }
+
+    preloadScoutForCase(this.currentCase.id, this._onCTScoutLoaded);
 
     this._sync3DFromState();
     this._refreshTopHUD();
@@ -1016,7 +1001,6 @@ export class SimulatorGame {
     );
     const prevReady = this.mriState.planificadorReady;
     this.mriState = {
-      ...createInitialMRIState(),
       ...resetMRIStateForCase(c),
       planificadorReady: prevReady,
     };
@@ -1066,9 +1050,10 @@ export class SimulatorGame {
 
     const coilShort = MRI_COIL_CATALOG.find((c) => c.id === s.activeCoil)?.shortLabel || 'Sin antena';
     s.statusText = `${this.currentMRICase.region} · ${coilShort}`;
+    s.safetyCleared = Boolean(s.rfPads && s.earProtection);
+    s.tablePosZ = Number(((s.tableZCm || 0) * 0.01).toFixed(3));
 
     this.room.updateMRI?.(s);
-    this.hud.syncMRIState?.(s);
     this.hud.syncMRIGantryControls?.(this.currentMRICase, s);
     this._refreshTopHUD();
     this._emitPluginEvent('mriStateChanged');
@@ -1307,29 +1292,6 @@ export class SimulatorGame {
     this.camera.lookAt(focus);
   }
 
-  _openMRIModal(tab = 'posicoil') {
-    if (this.mode === 'scanning') return;
-    this._setGantryTransparent(false);
-    this.audio.play('click');
-    if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
-      try { document.exitPointerLock(); } catch (_) {}
-    }
-    this.input.reset();
-    this.player.enabled = false;
-    this.cameraCtl.paused = true;
-    this.hud.showPrompt(null);
-    this.mode = 'mri';
-    this._aimCameraForMRI(tab);
-    this.hud.showMRIModal(tab, this.mriState);
-    this._emitPluginEvent('modeChanged');
-  }
-
-  _handleSelectMRITab(tab) {
-    if (this.mode === 'mri') {
-      this._aimCameraForMRI(tab);
-    }
-  }
-
   _openMRIFromHUD(tab = 'posicoil') {
     if (this.mode === 'scanning') return;
     if (this.activeWing !== 'rm') {
@@ -1340,53 +1302,6 @@ export class SimulatorGame {
       this._openMRIPlanner();
     } else {
       this._openMRIGantry();
-    }
-  }
-
-  _handleSelectMRICoil(coilId) {
-    const coil = MRI_COILS.find((c) => c.id === coilId);
-    if (!coil) return;
-    this.mriState.activeCoil = coil.id;
-    if (coil.region && coil.id !== 'none') {
-      this.mriState.region = coil.region;
-    }
-    if (Object.prototype.hasOwnProperty.call(MRI_COIL_TABLE_Z, coil.id)) {
-      this.mriState.tablePosZ = MRI_COIL_TABLE_Z[coil.id];
-    }
-    this.mriState.statusText = `${this.mriState.region} · ${coil.shortLabel}`;
-    this.room.updateMRI?.(this.mriState);
-    this.hud.syncMRIState?.(this.mriState);
-    if (this.activeWing === 'rm') this._refreshTopHUD();
-    this._emitPluginEvent('mriStateChanged');
-    this.hud.toast(`🧲 Bobina RF 3D: ${coil.label}`);
-  }
-
-  _handleMRIMessage(event) {
-    const data = event?.data;
-    if (!data || typeof data !== 'object') return;
-    if (data.source !== 'mri-posicoil' && data.source !== 'mri-planificador') return;
-    if (event.origin && event.origin !== 'null' && event.origin !== window.location.origin) return;
-
-    const prevCoil = this.mriState.activeCoil;
-    const prevScanning = this.mriState.scanning;
-    const res = applyMRIMessage(this.mriState, data);
-
-    if (res.changed) {
-      this.room.updateMRI?.(this.mriState);
-      this.hud.syncMRIState?.(this.mriState);
-      if (this.activeWing === 'rm') this._refreshTopHUD();
-      this._emitPluginEvent('mriStateChanged');
-    }
-    if (res.awardXp > 0) {
-      this.save.addXp(res.awardXp);
-      this._refreshTopHUD();
-      this._emitPluginEvent('progressUpdated');
-      this.audio.play('star');
-    } else if (res.changed && (this.mriState.activeCoil !== prevCoil || this.mriState.scanning !== prevScanning)) {
-      this.audio.play(this.mriState.scanning ? 'beep' : 'click');
-    }
-    if (res.toast) {
-      this.hud.toast(res.toast, 3000);
     }
   }
 

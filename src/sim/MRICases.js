@@ -1,4 +1,4 @@
-// MRICases.js — Catálogo de antenas RF, 8 casos clínicos y evaluación de posicionamiento RM 3.0T (adaptado de PosiCoil 3D)
+// MRICases.js — Catálogo de antenas RF, 14 casos clínicos y evaluación de posicionamiento RM 3.0T (adaptado de PosiCoil 3D)
 
 export const MRI_COIL_CATALOG = [
   {
@@ -359,10 +359,14 @@ export function resetMRIStateForCase(mriCase) {
     guidesVisible: false,
     tableZCm: 0,
     tableXMm: 0,
+    tablePosZ: 0,
     inIsocenter: false,
     scanning: false,
+    safetyCleared: false,
     posicoilReady: true,
     planificadorReady: false,
+    lastScore: null,
+    completedCount: 0,
     somatotype: c.somatotype || 'standard',
     region: c.region,
     sequence: c.sequence,

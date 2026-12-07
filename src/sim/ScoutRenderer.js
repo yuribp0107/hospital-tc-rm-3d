@@ -6,31 +6,80 @@ import { CT_SCOUT_ASSETS, CT_AXIAL_ASSETS, getCTDatasetInfo } from './MedicalDat
 const CUSTOM_SCOUTS = new Map();
 const BUILTIN_SCOUTS = new Map();
 const BUILTIN_AXIALS = new Map();
+const _preloadedCTCases = new Set();
+const _scoutLoadListeners = new Set();
+const _pendingScoutImages = new Set();
 
-let _defaultsPreloaded = false;
-export function preloadDefaultScouts(onLoad) {
-  if (_defaultsPreloaded || typeof Image === 'undefined') return;
-  _defaultsPreloaded = true;
+function notifyScoutListeners(caseId, view) {
+  for (const fn of _scoutLoadListeners) {
+    try {
+      fn(caseId, view);
+    } catch (_) {
+      // Ignore transient listener errors
+    }
+  }
+}
+
+export function preloadScoutForCase(caseId, onLoad) {
+  if (typeof Image === 'undefined' || !caseId) return;
+  if (typeof onLoad === 'function') {
+    _scoutLoadListeners.add(onLoad);
+  }
+  if (_preloadedCTCases.has(caseId)) return;
+  _preloadedCTCases.add(caseId);
 
   for (const [key, src] of Object.entries(CT_SCOUT_ASSETS)) {
-    const [caseId, view] = key.split(':');
+    const [cid, view] = key.split(':');
+    if (cid !== caseId || BUILTIN_SCOUTS.has(key)) continue;
     const img = new Image();
+    _pendingScoutImages.add(img);
     img.onload = () => {
+      _pendingScoutImages.delete(img);
       BUILTIN_SCOUTS.set(key, img);
       if (!CUSTOM_SCOUTS.has(key)) {
-        onLoad?.(caseId, view);
+        notifyScoutListeners(caseId, view);
       }
+    };
+    img.onerror = () => {
+      _pendingScoutImages.delete(img);
+      _preloadedCTCases.delete(caseId);
     };
     img.src = src;
   }
 
-  for (const [caseId, src] of Object.entries(CT_AXIAL_ASSETS)) {
+  const axSrc = CT_AXIAL_ASSETS[caseId];
+  if (axSrc && !BUILTIN_AXIALS.has(caseId)) {
     const axImg = new Image();
+    _pendingScoutImages.add(axImg);
     axImg.onload = () => {
+      _pendingScoutImages.delete(axImg);
       BUILTIN_AXIALS.set(caseId, axImg);
-      onLoad?.(caseId, 'AXIAL');
+      notifyScoutListeners(caseId, 'AXIAL');
     };
-    axImg.src = src;
+    axImg.onerror = () => {
+      _pendingScoutImages.delete(axImg);
+      _preloadedCTCases.delete(caseId);
+    };
+    axImg.src = axSrc;
+  }
+}
+
+let _defaultsPreloaded = false;
+export function preloadDefaultScouts(onLoad) {
+  if (typeof Image === 'undefined') return;
+  if (typeof onLoad === 'function') {
+    _scoutLoadListeners.add(onLoad);
+  }
+  if (_defaultsPreloaded) return;
+  _defaultsPreloaded = true;
+
+  const caseIds = new Set(Object.keys(CT_AXIAL_ASSETS));
+  for (const key of Object.keys(CT_SCOUT_ASSETS)) {
+    const [caseId] = key.split(':');
+    if (caseId) caseIds.add(caseId);
+  }
+  for (const caseId of caseIds) {
+    preloadScoutForCase(caseId, onLoad);
   }
 }
 

@@ -1,0 +1,220 @@
+/* tokens.css — Calibrated Clinical DICOM / Radiology Workstation Design System */
+
+:root {
+  /* Surfaces (Neutral obsidian-graphite continuum) */
+  --bg-canvas: hsl(222, 34%, 7%);
+  --bg-viewport: hsl(224, 38%, 5%);
+  --surface-0: hsl(222, 28%, 10%);
+  --surface-1: hsl(220, 24%, 13%);
+  --surface-2: hsl(219, 21%, 17%);
+  --surface-3: hsl(218, 19%, 22%);
+  --surface-glass: hsla(220, 26%, 12%, 0.90);
+  --surface-backdrop: hsla(222, 38%, 5%, 0.76);
+
+  /* Hairline Borders */
+  --border-subtle: hsla(215, 25%, 72%, 0.12);
+  --border-default: hsla(215, 25%, 72%, 0.20);
+  --border-strong: hsla(215, 25%, 78%, 0.34);
+
+  /* Typography Ink Hierarchy */
+  --text-primary: hsl(210, 32%, 95%);
+  --text-secondary: hsl(214, 18%, 74%);
+  --text-muted: hsl(215, 15%, 56%);
+  --text-on-accent: hsl(222, 34%, 7%);
+
+  /* CT Accent (Clinical Cyan-Blue) */
+  --accent-ct: hsl(199, 82%, 56%);
+  --accent-ct-strong: hsl(201, 88%, 45%);
+  --accent-ct-soft: hsla(199, 82%, 56%, 0.14);
+  --accent-ct-border: hsla(199, 82%, 56%, 0.40);
+  --accent-ct-fg: hsl(198, 92%, 82%);
+
+  /* RM 3.0T Accent (Faraday Copper / Clinical Amber) */
+  --accent-rm: hsl(32, 85%, 56%);
+  --accent-rm-strong: hsl(28, 82%, 46%);
+  --accent-rm-soft: hsla(32, 85%, 56%, 0.14);
+  --accent-rm-border: hsla(32, 85%, 56%, 0.42);
+  --accent-rm-fg: hsl(36, 94%, 82%);
+
+  /* Clinical Teal (Bio-safe / Pediatric secondary complement) */
+  --accent-teal: hsl(172, 66%, 48%);
+  --accent-teal-soft: hsla(172, 66%, 48%, 0.14);
+  --accent-teal-border: hsla(172, 66%, 48%, 0.40);
+  --accent-teal-fg: hsl(172, 82%, 80%);
+
+  /* Semantic Clinical Statuses */
+  --status-ok: hsl(158, 68%, 46%);
+  --status-ok-strong: hsl(158, 72%, 36%);
+  --status-ok-soft: hsla(158, 68%, 46%, 0.14);
+  --status-ok-border: hsla(158, 68%, 46%, 0.40);
+  --status-ok-fg: hsl(156, 78%, 78%);
+
+  --status-warn: hsl(44, 92%, 56%);
+  --status-warn-strong: hsl(38, 88%, 44%);
+  --status-warn-soft: hsla(44, 92%, 56%, 0.14);
+  --status-warn-border: hsla(44, 92%, 56%, 0.42);
+  --status-warn-fg: hsl(46, 96%, 80%);
+
+  --status-danger: hsl(0, 78%, 58%);
+  --status-danger-strong: hsl(0, 76%, 44%);
+  --status-danger-soft: hsla(0, 78%, 58%, 0.16);
+  --status-danger-border: hsla(0, 78%, 58%, 0.44);
+  --status-danger-fg: hsl(0, 92%, 84%);
+
+  /* Typography */
+  --font-sans: "Inter", "SF Pro Display", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", ui-monospace, "Consolas", monospace;
+
+  /* Radii */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-pill: 999px;
+
+  /* Elevation & Specular Bevel */
+  --shadow-sm: 0 2px 8px hsla(222, 48%, 3%, 0.42);
+  --shadow-md: 0 10px 28px hsla(222, 48%, 3%, 0.56);
+  --shadow-lg: 0 22px 56px hsla(222, 48%, 3%, 0.74);
+  --specular-top: inset 0 1px 0 hsla(210, 40%, 96%, 0.06);
+
+  /* Motion */
+  --ease-fast: 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-med: 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Z-Index Scale */
+  --z-hud: 10;
+  --z-touch: 20;
+  --z-plugins: 22;
+  --z-plugins-mobile: 24;
+  --z-panel: 25;
+  --z-banner: 28;
+  --z-modal: 30;
+  --z-popover: 42;
+  --z-progress: 45;
+  --z-toast: 48;
+  --z-loading: 50;
+}
+
+/* Base Reset */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  touch-action: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+/* Scoped interaction selection guard (keeps clinical text selectable) */
+#game,
+button,
+.hud-pill,
+.hud-btn,
+canvas,
+input[type="range"] {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* Subtle calibrated scrollbars inside panels and clinical lists */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-3) transparent;
+}
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--surface-3);
+  border-radius: var(--radius-pill);
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}
+
+/* Inline SVG Icon Primitives */
+.ui-ico {
+  width: 1.05em;
+  height: 1.05em;
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: -0.15em;
+}
+
+.ui-ico-lg {
+  width: 1.35em;
+  height: 1.35em;
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: -0.22em;
+}
+
+/* Clean flex alignment helpers for icon-bearing interactive controls */
+.ui-ico-row,
+.hud-btn,
+.btn-primary,
+.btn-secondary,
+.btn-danger,
+.close-btn,
+.wing-btn,
+.seg-btn,
+.toggle-btn,
+.cam-btn,
+.nudge-btn,
+.step-mri-btn,
+.mri-nav-btn,
+.tri-step-btn,
+.tri-img-btn,
+.tri-img-clear,
+.hud-pill,
+.world-pill,
+.hub-world-badge,
+.mode-badge,
+.streak-badge,
+.tag-clinical,
+.tag-anatomy,
+.dataset-provenance-pill,
+.iv-line-pill,
+.mri-safety-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Global keyboard focus ring */
+button:focus-visible,
+[role="button"]:focus-visible,
+input[type="range"]:focus-visible,
+.hub-worklist-row:focus-visible {
+  outline: 2px solid var(--accent-ct);
+  outline-offset: 2px;
+}

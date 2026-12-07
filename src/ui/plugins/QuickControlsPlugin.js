@@ -76,6 +76,8 @@ export function createQuickControlsPlugin() {
       const root = api?.uiRoot || document.getElementById('ui-root');
       if (!root) return;
 
+      const totalStudies = api?.save?.getProgressSummary?.()?.totalCases || 43;
+
       dockEl = document.createElement('div');
       dockEl.id = 'uipQuickDock';
       dockEl.className = 'uip-quickdock ui-panel';
@@ -85,7 +87,7 @@ export function createQuickControlsPlugin() {
         <button type="button" class="uip-qd-btn" id="uipBtnCam" data-quick="camera"></button>
         <button type="button" class="uip-qd-btn" id="uipBtnLight" data-quick="lighting"></button>
         <button type="button" class="uip-qd-btn" id="uipBtnHud" data-quick="hud"></button>
-        <button type="button" class="uip-qd-btn uip-qd-btn-accent" id="uipBtnProgress" data-quick="progress" title="Abrir Bitácora Clínica (25 casos)" aria-label="Bitácora de progreso">
+        <button type="button" class="uip-qd-btn uip-qd-btn-accent" id="uipBtnProgress" data-quick="progress" title="Abrir Bitácora Clínica (${totalStudies} casos)" aria-label="Bitácora de progreso">
           <span class="uip-qd-ico">📊</span><span class="uip-qd-text">Progreso</span>
         </button>
       `;

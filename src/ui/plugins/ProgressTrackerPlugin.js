@@ -1,4 +1,4 @@
-// ProgressTrackerPlugin.js — Bitácora clínica unificada (25 casos TC + RM), progreso de rango y exportación JSON
+// ProgressTrackerPlugin.js — Bitácora clínica unificada (43 casos TC + RM), progreso de rango y exportación JSON
 import { computeRankProgress } from '../uiPluginMath.js';
 import { RANKS } from '../../core/Save.js';
 import { CT_CASES } from '../../sim/CTCases.js';

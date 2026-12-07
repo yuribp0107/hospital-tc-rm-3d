@@ -1,6 +1,6 @@
 # Hospital TC & RM 3.0T Bloques 🏥🧲
 
-Simulador clínico 3D estilo **Roblox** para entrenar posicionamiento anatómico, planificación geométrica, parámetros técnicos y bioseguridad en **Tomografía Computarizada (TC)** y **Resonancia Magnética 3.0T (RM)** directamente en el navegador (Three.js r170, JavaScript ES Modules puro).
+Simulador clínico 3D estilo **Roblox** para entrenar posicionamiento anatómico, planificación geométrica, parámetros técnicos y bioseguridad en **Tomografía Computarizada (TC)** y **Resonancia Magnética 3.0T (RM)** directamente en el navegador (Three.js r170, JavaScript ES Modules puro, sin dependencias externas ni bundlers).
 
 ---
 
@@ -11,9 +11,19 @@ Simulador clínico 3D estilo **Roblox** para entrenar posicionamiento anatómico
 3. Accesos directos por URL:
    - Ala TC por caso: `?caso=1..10` o `?caso=craneo|torax|abdomen|cervical|senos|rodilla|pediatrico|angio_aorta|urotac|bariatrico`
    - Modo de guardia TC: `?modo=free|residente|urgencia` (ej. `?caso=torax&modo=residente`)
-   - Entrar directo al Ala RM 3.0T: `?ala=rm`
+   - Entrar directo a un ala: `?ala=tc` o `?ala=rm`
 
 > No abras `index.html` con doble clic (`file://`), porque los navegadores bloquean los módulos ES sin un servidor HTTP o GitHub Pages.
+
+---
+
+## Servicio de Imagenología (RIS Hub) — 43 Estudios Clínicos
+
+Al iniciar, el simulador abre el **Sistema de Información Radiológica (RIS)** sobre la escena 3D orbital unificando **43 estudios reales** (`10 TC + 14 PosiCoil 3D RM + 19 Planificador RM`):
+
+- **Cola de trabajo RIS intercalada:** alterna pacientes de TC y RM 3.0T con botón **▶ Atender Siguiente Paciente** y filtros por modalidad (**Todos**, **Pendientes**, **TC**, **RM 3.0T**, **PosiCoil RM**, **Planificador RM**).
+- **Acceso libre por mundo:** entra directamente a **Mundo TC** o **Mundo RM 3.0T**, o vuelve en cualquier momento con **`🏥 Servicio`** desde el HUD superior.
+- **Bitácora Clínica (43 casos) y Plugins UI:** seguimiento unificado por track (`TC`, `RM PosiCoil`, `RM Planificador`), rangos por XP, rachas de guardia, minimapa 2D con waypoint dinámico, coach clínico y exportación de reporte `.json`.
 
 ---
 
@@ -22,22 +32,22 @@ Simulador clínico 3D estilo **Roblox** para entrenar posicionamiento anatómico
 - **Recepción / Casillero (`E`):** 10 protocolos (`craneo`, `torax`, `abdomen`, `cervical`, `senos`, `rodilla`, `pediatrico`, `angio_aorta`, `urotac`, `bariatrico`), modos **Práctica Libre**, **Guardia Residente** y **Guardia Urgencia**, y cambio de **🥼 Bata**.
 - **Sala del Escáner TC (`E`):** Orientación (`HFS`, `FFS`, `HFP`), brazos, cabezal/cojín rodillas, altura `Y`, mesa `Z`, `Tilt`, láseres 3D, transparencia del gantry y somatotipos reales (incl. pediátrico y bariátrico con vía IV).
 - **Sala de Consola TC (`E`):**
-  - Topogramas **LAT** y **AP** sincronizados ortogonalmente (ejes `AP/PA` y `Izq/Der` independientes, `Z`, `DFOV` y `SFOV` vinculados en tiempo real + línea de referencia cruzada).
-  - Filtro **SFOV (`S 240`, `M 320`, `L 400`, `LL 500`)**, **kV**, **mAs**, **Pitch**, **Inyector Dual IV**, telemetría **CTDIvol / DLP / mSv / ALARA** y reconstrucción comparativa.
+  - Topogramas **LAT** y **AP** basados en imágenes/DRR reales sincronizados ortogonalmente (ejes `AP/PA` y `Izq/Der` independientes, `Z`, `DFOV` y `SFOV` vinculados en tiempo real + línea de referencia cruzada).
+  - Filtro **SFOV (`S 240`, `M 320`, `L 400`, `LL 500`)**, **kV**, **mAs**, **Pitch**, **Inyector Dual IV**, telemetría **CTDIvol / DLP / mSv / ALARA** y reconstrucción axial comparativa sobre cortes TC reales.
 
 ---
 
-## Ala de Resonancia Magnética 3.0T (Zonas III y IV)
+## Ala de Resonancia Magnética 3.0T (Zonas III y IV) — 33 Casos
 
-Camina por el corredor Este siguiendo las líneas violeta o pulsa **`🧲 Ala RM 3.0T`** arriba en el HUD (`?ala=rm`):
+Camina por el corredor Este siguiendo las guías o entra desde el **RIS Hub** / botón **`🧲 Ala RM 3.0T`** (`?ala=rm`):
 
-- **Zona IV — PosiCoil 3D nativo (`E` junto al imán 3.0T o botón `🧲 1. PosiCoil 3D`):**
-  - **8 casos clínicos:** Encéfalo ACV, Rodilla Derecha, Tórax/Cardíaca, Hombro Izquierdo Fat-Sat, Muñeca Hombro Rígido, Entero-RM Claustrofobia, Columna Cervical 3.0T Politrauma y Artro-RM Muñeca Superman Prono.
-  - **5 antenas RF 3D con lateralidad/configuración:** `Head/Neck 64ch`, `Body 18 Matrix`, `Shoulder 16ch`, `Hand/Wrist 16ch`, `Tx/Rx Knee 15ch`.
-  - Entrada `HF/FF`, decúbito `Supino/Prono`, brazos `Abajo/Superman`, **bioseguridad RF IEC 60601-2-33** (almohadillas aislantes anti-bucle RF visibles en 3D + protección auditiva), centrado láser `Z` y lateral isocentro $B_0$ en `X`.
-- **Zona III — Planificador Triplanar RM 3.0T nativo (`E` en consola RM o botón `🧠 2. Planificador RM 3.0T`):**
-  - **7 casos neuro-RM:** Cerebro AC-PC, Epilepsia Hipocampos, Sagital Línea Media, Silla Turca/Hipófisis, Conductos Auditivos Internos (CAI), ACV Hiperagudo y Órbitas.
-  - Vistas **Sagital**, **Coronal** y **Axial** sincronizadas en 3D con rotación angular, referencias guía anatómicas, control de `FOV Frec / FOV Fase` (detección de aliasing), grosor, gap y comparativa `ADQUIRIDO` vs `IDEAL` (`FLAIR`, `T2 TSE`, `T1 SE`, `STIR`).
+- **Zona IV — PosiCoil 3D nativo (`E` junto al imán 3.0T o paso `🧲 1. PosiCoil 3D`):**
+  - **14 casos clínicos:** Encéfalo ACV, Rodilla Derecha, Tórax/Cardíaca, Hombro Izquierdo Fat-Sat, Muñeca Hombro Rígido, Entero-RM Claustrofobia, Columna Cervical 3.0T Politrauma, Artro-RM Muñeca Superman Prono, Columna Lumbar (L4–L5), Cadera Bilateral (NAVO), Abdomen Superior / Colangio-RM (MRCP), Tobillo y Pie Derecho, Próstata Multiparamétrica 3.0T (PI-RADS v2.1) y Mama Bilateral Prono.
+  - **6 antenas RF 3D activas (+ sin antena) con lateralidad/configuración:** `Head/Neck 64ch`, `Body 18 Matrix`, `Spine 32 Matrix`, `Shoulder 16ch`, `Hand/Wrist 16ch` y `Tx/Rx Knee & Ankle 15ch`.
+  - Entrada `HF/FF`, decúbito `Supino/Prono`, brazos `Abajo/Superman`, **bioseguridad RF IEC 60601-2-33** (almohadillas aislantes anti-bucle RF visibles en 3D + protección auditiva), centrado láser `Z`, lateral isocentro $B_0$ en `X`, transferencia al isocentro y vista previa de referencia RM real vinculada al caso del Planificador.
+- **Zona III — Planificador Triplanar RM 3.0T nativo (`E` en consola RM o paso `🧠 2. Planificador RM 3.0T`):**
+  - **19 casos clínicos distribuidos en 13 anatomías reales:** Encéfalo (7 protocolos: AC-PC, Hipocampos, Línea Media, Silla Turca/Hipófisis, CAI, ACV Hiperagudo y Órbitas), Rodilla (LCA), Columna Cervical, Hombro (Supraespinoso), Abdomen/Pelvis, Cardio-RM (4 Cámaras), Muñeca/Carpo, Columna Lumbar, Cadera Bilateral, Abdomen Superior/Hígado (MRCP), Tobillo/Retropié, Próstata (PI-RADS v2.1) y Mama Bilateral.
+  - Vistas **Sagital**, **Coronal** y **Axial** con localizadores reales de 21 cortes (scroll de cortes y ajuste Window/Level), bloque triplanar sincronizado en 3D con rotación angular, referencias guía anatómicas, control de `FOV Frec / FOV Fase` (detección de aliasing), grosor, gap y comparativa `ADQUIRIDO` vs `IDEAL` (`T1 SE`, `T2 TSE`, `FLAIR`, `STIR`) sobre atlas reales de resultado.
 
 ---
 
