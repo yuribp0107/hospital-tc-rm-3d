@@ -1240,6 +1240,12 @@
   transform: translateY(1px);
 }
 
+.nudge-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  transform: none;
+}
+
 /* ==========================================================================
    6. Consola Scout, Parámetros Técnicos, Contraste IV y Dosis ALARA
    ========================================================================== */
@@ -1360,6 +1366,46 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px 12px;
+}
+
+.center-axes-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.center-axis-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(48px, auto) auto;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-0);
+  border: 1px solid var(--border-subtle);
+}
+
+.center-axis-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.center-axis-val {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-ct-fg);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.center-axis-row .nudge-btn {
+  padding: 1px 6px;
+  font-size: 10.5px;
 }
 
 .dose-bar-compact {

@@ -122,10 +122,31 @@ function drawDeterministicNoise(ctx, width, height, count, alpha, seed = 42) {
 }
 
 /**
+ * Calcula el desplazamiento lateral/AP máximo (en mm) permitido para que el DFOV
+ * permanezca íntegramente dentro del SFOV configurado.
+ */
+export function getScoutMaxOffsetMm(sfovMm, fovMm) {
+  return Math.max(0, ((Number(sfovMm) || 400) - (Number(fovMm) || 240)) * 0.5);
+}
+
+/**
+ * Clampa un desplazamiento del centro DFOV (en mm) al rango [-maxOff, +maxOff]
+ * definido por SFOV y DFOV actuales.
+ */
+export function clampScoutOffsetMm(offsetMm, sfovMm, fovMm) {
+  const maxOff = getScoutMaxOffsetMm(sfovMm, fovMm);
+  const v = Number(offsetMm);
+  if (!Number.isFinite(v)) return 0;
+  const clamped = Math.round(Math.max(-maxOff, Math.min(maxOff, v)));
+  return clamped === 0 ? 0 : clamped;
+}
+
+/**
  * Calcula las coordenadas exactas de la caja amarilla de planificación y sus manillas
  * en el canvas del Topograma, garantizando sincronía total entre dibujo y arrastre.
  */
 export function getScoutBoxGeometry(canvas, clinicalCase, state, view = 'LAT') {
+  const isLat = view === 'LAT';
   const W = canvas?.width || 320;
   const H = canvas?.height || 340;
   const padTop = 30;
@@ -141,21 +162,30 @@ export function getScoutBoxGeometry(canvas, clinicalCase, state, view = 'LAT') {
   const y1 = cmToY(rStart);
   const y2 = cmToY(rEnd);
 
-  // Escala horizontal calibrada según el ancho anatómico real de la región (widthMm)
+  // Escala horizontal calibrada para que SFOV y DFOV nunca excedan el ancho útil del canvas
   const widthMm = crop.widthMm || 420;
-  const mmToPxX = (W - 44) / widthMm;
   const sfovMm = Math.max(240, Math.min(500, Number(state.sfovMm) || 400));
   const fovMm = Math.max(120, Math.min(sfovMm, Number(state.fovMm) || clinicalCase?.planTarget?.fovMm || 260));
-  const sfovHalfW = Math.min(W * 0.48, (sfovMm * mmToPxX) * 0.5);
-  const halfW = Math.max(22, Math.min(sfovHalfW, (fovMm * mmToPxX) * 0.5));
-  // Ejes horizontales ortogonales independientes: LAT desplaza en Y (AP/PA), AP desplaza en X (Izq/Der)
-  const centerMm = view === 'LAT' ? (state.fovCenterYMm || 0) : (state.fovCenterXMm || 0);
-  const rawCx = W * 0.5 + (centerMm * mmToPxX);
-  const maxCenterOffsetPx = Math.max(0, sfovHalfW - halfW);
-  const cx = Math.max(W * 0.5 - maxCenterOffsetPx, Math.min(W * 0.5 + maxCenterOffsetPx, rawCx));
+  const effectiveWidthMm = Math.max(widthMm, sfovMm);
+  const mmToPxX = (W - 44) / effectiveWidthMm;
+  const sfovHalfW = (sfovMm * mmToPxX) * 0.5;
+  const halfW = Math.max(18, Math.min(sfovHalfW, (fovMm * mmToPxX) * 0.5));
+
+  // Ejes horizontales ortogonales independientes:
+  // - SCANOGRAM AP -> X (R/L, fovCenterXMm)
+  // - SCANOGRAM LAT -> Y (A/P, fovCenterYMm)
+  const maxOffMm = getScoutMaxOffsetMm(sfovMm, fovMm);
+  const centerXMm = clampScoutOffsetMm(state.fovCenterXMm ?? 0, sfovMm, fovMm);
+  const centerYMm = clampScoutOffsetMm(state.fovCenterYMm ?? 0, sfovMm, fovMm);
+  const axisKey = isLat ? 'fovCenterYMm' : 'fovCenterXMm';
+  const axisShort = isLat ? 'Y' : 'X';
+  const axisLabel = isLat ? 'Y (A/P)' : 'X (R/L)';
+  const centerMm = isLat ? centerYMm : centerXMm;
+  const cx = W * 0.5 + centerMm * mmToPxX;
   const cy = (y1 + y2) * 0.5;
   const boxH = Math.max(18, y2 - y1);
-  const angleRad = view === 'LAT' ? (-(Number(state.tiltDeg) || 0) * Math.PI) / 180 : 0;
+  // Tilt (inclinación del gantry) solo aplica en el plano sagital (LAT)
+  const angleRad = isLat ? (-(Number(state.tiltDeg) || 0) * Math.PI) / 180 : 0;
 
   const toWorld = (lx, ly) => {
     const cos = Math.cos(angleRad);
@@ -166,7 +196,9 @@ export function getScoutBoxGeometry(canvas, clinicalCase, state, view = 'LAT') {
   return {
     W, H, crop, spanCm,
     cmToY, yToCm, mmToPxX,
-    sfovMm, sfovHalfW, fovMm, centerMm,
+    sfovMm, sfovHalfW, fovMm, maxOffMm,
+    centerXMm, centerYMm, centerMm,
+    axisKey, axisShort, axisLabel,
     cx, cy, w: halfW * 2, h: boxH, halfW, halfH: boxH * 0.5,
     x1: cx - halfW, x2: cx + halfW, y1, y2,
     angleRad,
@@ -442,17 +474,16 @@ export function renderScout(canvas, clinicalCase, state, view = 'LAT', opts = {}
     ctx.fillText(`${cm * 10}`, 10, ty + 3);
   }
 
-  if (view === 'LAT') {
-    ctx.strokeStyle = 'rgba(244, 63, 94, 0.35)';
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath(); ctx.moveTo(W * 0.5, 22); ctx.lineTo(W * 0.5, H - 22); ctx.stroke();
-    ctx.setLineDash([]);
-  }
+  // Línea central de isocentro en ambas proyecciones (referencia 0 mm)
+  ctx.strokeStyle = 'rgba(244, 63, 94, 0.35)';
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.moveTo(W * 0.5, 22); ctx.lineTo(W * 0.5, H - 22); ctx.stroke();
+  ctx.setLineDash([]);
 
   // Límites del campo físico de adquisición (SFOV / Filtro Bowtie)
   const sfovLeft = W * 0.5 - geom.sfovHalfW;
   const sfovRight = W * 0.5 + geom.sfovHalfW;
-  ctx.strokeStyle = 'rgba(192, 132, 252, 0.62)';
+  ctx.strokeStyle = 'rgba(45, 212, 191, 0.58)';
   ctx.lineWidth = 1.4;
   ctx.setLineDash([5, 4]);
   ctx.beginPath();
@@ -460,10 +491,23 @@ export function renderScout(canvas, clinicalCase, state, view = 'LAT', opts = {}
   ctx.moveTo(sfovRight, 24); ctx.lineTo(sfovRight, H - 24);
   ctx.stroke();
   ctx.setLineDash([]);
-  ctx.fillStyle = 'rgba(192, 132, 252, 0.9)';
+  ctx.fillStyle = 'rgba(94, 234, 212, 0.90)';
   ctx.font = 'bold 9px monospace';
   ctx.textAlign = 'right';
   ctx.fillText(`SFOV ${geom.sfovMm}`, Math.min(W - 6, sfovRight - 3), 34);
+  ctx.textAlign = 'left';
+
+  // Marcadores anatómicos laterales a media altura (A/P en LAT, R/L en AP)
+  const isLatView = view === 'LAT';
+  const orient = String(state.orientation || 'HFS').toUpperCase();
+  const [leftAnat, rightAnat] = isLatView
+    ? ((orient === 'HFP' || orient === 'FFS') ? ['P', 'A'] : ['A', 'P'])
+    : ((orient === 'FFS' || orient === 'HFP') ? ['L', 'R'] : ['R', 'L']);
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
+  ctx.font = 'bold 9.5px monospace';
+  ctx.fillText(leftAnat, 30, H * 0.5 + 3);
+  ctx.textAlign = 'right';
+  ctx.fillText(rightAnat, W - 8, H * 0.5 + 3);
   ctx.textAlign = 'left';
 
   // Guías de hitos anatómicos opcionales
@@ -571,10 +615,24 @@ export function renderScout(canvas, clinicalCase, state, view = 'LAT', opts = {}
   ctx.fillStyle = '#38bdf8';
   ctx.font = 'bold 10.5px monospace';
   ctx.fillText(view === 'LAT' ? 'SCANOGRAM LAT (PLAN)' : 'SCANOGRAM AP', 8, 15);
-  ctx.fillStyle = '#facc15';
+  ctx.fillStyle = view === 'LAT' ? '#facc15' : '#94a3b8';
   ctx.textAlign = 'right';
-  ctx.fillText(`${state.orientation} · Tilt ${state.tiltDeg ?? 0}°`, W - 8, 15);
+  ctx.fillText(view === 'LAT' ? `${state.orientation} · Tilt ${state.tiltDeg ?? 0}°` : `${state.orientation} · Eje R/L`, W - 8, 15);
   ctx.textAlign = 'left';
+
+  // Etiqueta independiente de desplazamiento horizontal del eje propio (Y en LAT, X en AP)
+  const dispMm = Math.round(geom.centerMm);
+  const dispSign = dispMm > 0 ? '+' : '';
+  const axisBadge = `${geom.axisLabel}: ${dispSign}${dispMm} mm`;
+  ctx.font = 'bold 9px monospace';
+  const abW = ctx.measureText(axisBadge).width + 10;
+  ctx.fillStyle = 'rgba(8, 47, 73, 0.88)';
+  ctx.fillRect(30, 25, abW, 14);
+  ctx.strokeStyle = dispMm !== 0 ? 'rgba(251, 191, 36, 0.72)' : 'rgba(56, 189, 248, 0.45)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(30, 25, abW, 14);
+  ctx.fillStyle = dispMm !== 0 ? '#fde68a' : '#7dd3fc';
+  ctx.fillText(axisBadge, 35, 35);
 
   const dose = computeDoseMetrics(state, clinicalCase);
   ctx.fillStyle = 'rgba(2, 6, 23, 0.88)';
@@ -623,7 +681,8 @@ export function applyScoutDrag(part, px, py, dragStart, canvas, clinicalCase, st
   const zMin = geom.crop.zMin;
   const zMax = geom.crop.zMax;
 
-  if (part === 'rotate' && view === 'LAT') {
+  if (part === 'rotate') {
+    if (view !== 'LAT') return null;
     const ang = Math.atan2(py - geom.cy, px - geom.cx);
     let deg = Math.round(((ang + Math.PI / 2) * 180) / Math.PI);
     deg = Math.max(-25, Math.min(25, -deg));
@@ -641,47 +700,41 @@ export function applyScoutDrag(part, px, py, dragStart, canvas, clinicalCase, st
   }
 
   if (part === 'left' || part === 'right') {
-    const centerKey = view === 'LAT' ? 'fovCenterYMm' : 'fovCenterXMm';
-    const oldCxMm = dragStart?.[centerKey] ?? (state[centerKey] || 0);
-    const oldHalfMm = (dragStart?.fovMm ?? state.fovMm ?? 240) * 0.5;
-    const oldLeftMm = oldCxMm - oldHalfMm;
-    const oldRightMm = oldCxMm + oldHalfMm;
-    const sfovLimit = geom.sfovMm;
-    const sfovHalfMm = sfovLimit * 0.5;
-    const oldCxPx = geom.W * 0.5 + oldCxMm * geom.mmToPxX;
-    const dx = px - oldCxPx;
-    const dy = py - geom.cy;
+    const oldFovMm = Number(dragStart?.fovMm ?? state.fovMm ?? 240);
     const cos = Math.cos(-geom.angleRad);
     const sin = Math.sin(-geom.angleRad);
-    const localX = dx * cos - dy * sin;
-    const ptrMm = oldCxMm + localX / geom.mmToPxX;
-
-    if (part === 'right') {
-      const newRight = Math.max(oldLeftMm + 120, Math.min(sfovHalfMm, ptrMm));
-      const fovMm = Math.max(120, Math.min(sfovLimit, Math.round((newRight - oldLeftMm) / 5) * 5));
-      const maxOff = Math.max(0, sfovHalfMm - fovMm * 0.5);
-      const newCenterMm = Math.max(-maxOff, Math.min(maxOff, Math.round(oldLeftMm + fovMm * 0.5)));
-      return { fovMm, [centerKey]: newCenterMm };
+    let targetHalfMm;
+    if (dragStart && Number.isFinite(dragStart.px) && Number.isFinite(dragStart.py)) {
+      const dx = px - dragStart.px;
+      const dy = py - dragStart.py;
+      const deltaLocalX = dx * cos - dy * sin;
+      const deltaHalfMm = (part === 'right' ? deltaLocalX : -deltaLocalX) / geom.mmToPxX;
+      targetHalfMm = oldFovMm * 0.5 + deltaHalfMm;
+    } else {
+      const oldCxMm = clampScoutOffsetMm(dragStart?.[geom.axisKey] ?? geom.centerMm, geom.sfovMm, oldFovMm);
+      const oldCxPx = geom.W * 0.5 + oldCxMm * geom.mmToPxX;
+      const dx = px - oldCxPx;
+      const dy = py - geom.cy;
+      const localX = dx * cos - dy * sin;
+      const ptrMm = oldCxMm + localX / geom.mmToPxX;
+      targetHalfMm = part === 'right' ? (ptrMm - oldCxMm) : (oldCxMm - ptrMm);
     }
-    const newLeft = Math.min(oldRightMm - 120, Math.max(-sfovHalfMm, ptrMm));
-    const fovMm = Math.max(120, Math.min(sfovLimit, Math.round((oldRightMm - newLeft) / 5) * 5));
-    const maxOff = Math.max(0, sfovHalfMm - fovMm * 0.5);
-    const newCenterMm = Math.max(-maxOff, Math.min(maxOff, Math.round(oldRightMm - fovMm * 0.5)));
-    return { fovMm, [centerKey]: newCenterMm };
+    const fovMm = Math.max(120, Math.min(geom.sfovMm, Math.round((Math.max(60, targetHalfMm) * 2) / 5) * 5));
+    return { fovMm };
   }
 
   if (part === 'move' && dragStart) {
-    const centerKey = view === 'LAT' ? 'fovCenterYMm' : 'fovCenterXMm';
     const deltaCm = Math.round(geom.yToCm(py) - geom.yToCm(dragStart.py));
+    const start0 = Math.min(dragStart.rangeStart, dragStart.rangeEnd);
     const span = Math.abs(dragStart.rangeEnd - dragStart.rangeStart);
-    let ns = dragStart.rangeStart + deltaCm;
+    let ns = start0 + deltaCm;
     let ne = ns + span;
     if (ns < zMin) { ns = zMin; ne = zMin + span; }
     if (ne > zMax) { ne = zMax; ns = zMax - span; }
-    const deltaXMm = Math.round(((px - dragStart.px) / geom.mmToPxX) / 2) * 2;
-    const maxOff = Math.max(0, (geom.sfovMm - geom.fovMm) * 0.5);
-    const newCenterMm = Math.max(-maxOff, Math.min(maxOff, (dragStart[centerKey] || 0) + deltaXMm));
-    return { rangeStart: Math.round(ns), rangeEnd: Math.round(ne), [centerKey]: newCenterMm };
+    const deltaHorizMm = Math.round(((px - dragStart.px) / geom.mmToPxX) / 2) * 2;
+    const startCenterMm = clampScoutOffsetMm(dragStart[geom.axisKey] ?? 0, geom.sfovMm, geom.fovMm);
+    const newCenterMm = clampScoutOffsetMm(startCenterMm + deltaHorizMm, geom.sfovMm, geom.fovMm);
+    return { rangeStart: Math.round(ns), rangeEnd: Math.round(ne), [geom.axisKey]: newCenterMm };
   }
 
   return null;

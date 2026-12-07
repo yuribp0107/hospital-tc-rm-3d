@@ -10,7 +10,7 @@ import { PlayerController } from '../character/PlayerController.js';
 import { HospitalRoom, LIGHTING_PRESETS } from '../world/HospitalRoom.js';
 import { CT_CASES, DIFFICULTY_MODES, resetStateForCase, computeDoseMetrics } from './CTCases.js';
 import { evaluatePositioning } from './CTEvaluator.js';
-import { preloadScoutForCase } from './ScoutRenderer.js';
+import { preloadScoutForCase, clampScoutOffsetMm } from './ScoutRenderer.js';
 import {
   MRI_CASES,
   MRI_COIL_CATALOG,
@@ -1380,23 +1380,41 @@ export class SimulatorGame {
     if (typeof patch.rangeEnd === 'number') s.rangeEnd = patch.rangeEnd;
 
     // Planificación interactiva sobre Topograma
+    const hadCenterPatch =
+      typeof patch.fovCenterXMm === 'number' ||
+      typeof patch.fovCenterYMm === 'number' ||
+      typeof patch.centerX === 'number' ||
+      typeof patch.centerY === 'number' ||
+      patch.nudge === 'centerX' ||
+      patch.nudge === 'centerY';
+
     if (typeof patch.sfovMm === 'number' && [240, 320, 400, 500].includes(patch.sfovMm)) {
       s.sfovMm = patch.sfovMm;
-      s.fovMm = Math.min(s.fovMm, s.sfovMm);
-      const maxOff = Math.max(0, (s.sfovMm - s.fovMm) * 0.5);
-      s.fovCenterXMm = Math.max(-maxOff, Math.min(maxOff, s.fovCenterXMm || 0));
-      s.fovCenterYMm = Math.max(-maxOff, Math.min(maxOff, s.fovCenterYMm || 0));
+      s.fovMm = Math.max(120, Math.min(s.fovMm, s.sfovMm));
     }
     if (typeof patch.fovMm === 'number') {
       const sfovLim = Number(s.sfovMm) || 400;
       s.fovMm = Math.max(120, Math.min(sfovLim, Math.round(patch.fovMm / 5) * 5));
     }
     if (typeof patch.fovCenterXMm === 'number') {
-      s.fovCenterXMm = Math.max(-120, Math.min(120, patch.fovCenterXMm));
+      s.fovCenterXMm = patch.fovCenterXMm;
+    } else if (typeof patch.centerX === 'number') {
+      s.fovCenterXMm = patch.centerX;
     }
     if (typeof patch.fovCenterYMm === 'number') {
-      s.fovCenterYMm = Math.max(-120, Math.min(120, patch.fovCenterYMm));
+      s.fovCenterYMm = patch.fovCenterYMm;
+    } else if (typeof patch.centerY === 'number') {
+      s.fovCenterYMm = patch.centerY;
     }
+    if (patch.nudge === 'centerX') {
+      s.fovCenterXMm = (s.fovCenterXMm || 0) + (Number(patch.delta) || 0);
+    } else if (patch.nudge === 'centerY') {
+      s.fovCenterYMm = (s.fovCenterYMm || 0) + (Number(patch.delta) || 0);
+    }
+    // Clamping independiente de X (AP) e Y (LAT) contra el SFOV actual
+    s.fovCenterXMm = clampScoutOffsetMm(s.fovCenterXMm || 0, s.sfovMm, s.fovMm);
+    s.fovCenterYMm = clampScoutOffsetMm(s.fovCenterYMm || 0, s.sfovMm, s.fovMm);
+
     if (typeof patch.sliceMm === 'number') {
       s.sliceMm = Math.max(0.5, Math.min(8.0, Math.round(patch.sliceMm * 10) / 10));
     }
@@ -1428,8 +1446,7 @@ export class SimulatorGame {
       typeof patch.rangeEnd === 'number' ||
       typeof patch.sfovMm === 'number' ||
       typeof patch.fovMm === 'number' ||
-      typeof patch.fovCenterXMm === 'number' ||
-      typeof patch.fovCenterYMm === 'number' ||
+      hadCenterPatch ||
       typeof patch.sliceMm === 'number' ||
       typeof patch.tiltDeg === 'number' ||
       typeof patch.kV === 'number' ||

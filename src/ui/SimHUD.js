@@ -1,6 +1,15 @@
 // SimHUD.js — Interfaz clínica para Hospital TC & RM 3.0T
 import { CT_CASES, ORIENTATIONS, ACCESSORIES, DIFFICULTY_MODES, SFOV_OPTIONS, computeDoseMetrics } from '../sim/CTCases.js';
-import { renderScout, renderAxialResult, hitTestScout, applyScoutDrag, getScoutBoxGeometry, setCustomScoutImage } from '../sim/ScoutRenderer.js';
+import {
+  renderScout,
+  renderAxialResult,
+  hitTestScout,
+  applyScoutDrag,
+  getScoutBoxGeometry,
+  setCustomScoutImage,
+  clampScoutOffsetMm,
+  getScoutMaxOffsetMm,
+} from '../sim/ScoutRenderer.js';
 import { MRI_COIL_CATALOG, MRI_CASES, getLaserAnatomicalRegion } from '../sim/MRICases.js';
 import {
   MRI_PLAN_CASES,
@@ -536,13 +545,13 @@ export class SimHUD {
               <canvas id="scoutCanvasAP" width="320" height="274"></canvas>
             </div>
             <div class="scout-drag-legend">
-              <span><strong>Bordes sup/inf:</strong> Inicio–Fin</span>
+              <span><strong>Bordes sup/inf:</strong> Inicio–Fin (Z)</span>
               <span>·</span>
-              <span><strong>Laterales:</strong> DFOV</span>
+              <span><strong>Laterales:</strong> DFOV simétrico</span>
               <span>·</span>
-              <span><strong>Centro:</strong> Mover caja</span>
+              <span><strong>Centro:</strong> Mover Z + Y(LAT) / X(AP)</span>
               <span>·</span>
-              <span><strong>Manilla amarilla (LAT):</strong> Inclinar plano</span>
+              <span><strong>Manilla (LAT):</strong> Tilt</span>
             </div>
 
             <div class="series-table-card">
@@ -585,6 +594,23 @@ export class SimHUD {
                 <div class="ctrl-group">
                   <div class="slider-head"><span>Fin (End)</span><strong id="valRangeEnd">-48 cm</strong></div>
                   <input type="range" id="rngRangeEnd" min="-82" max="60" step="1" value="-48">
+                </div>
+                <div class="ctrl-group">
+                  <label>Centro DFOV (Independiente)</label>
+                  <div class="center-axes-grid">
+                    <div class="center-axis-row" data-axis-row="centerX">
+                      <span class="center-axis-label">X (AP · R/L)</span>
+                      <button type="button" class="nudge-btn" data-nudge="centerX" data-delta="-5" aria-label="Desplazar DFOV X en AP -5 mm">-5</button>
+                      <strong class="center-axis-val" id="valCenterXMm">0 mm</strong>
+                      <button type="button" class="nudge-btn" data-nudge="centerX" data-delta="5" aria-label="Desplazar DFOV X en AP +5 mm">+5</button>
+                    </div>
+                    <div class="center-axis-row" data-axis-row="centerY">
+                      <span class="center-axis-label">Y (LAT · A/P)</span>
+                      <button type="button" class="nudge-btn" data-nudge="centerY" data-delta="-5" aria-label="Desplazar DFOV Y en LAT -5 mm">-5</button>
+                      <strong class="center-axis-val" id="valCenterYMm">0 mm</strong>
+                      <button type="button" class="nudge-btn" data-nudge="centerY" data-delta="5" aria-label="Desplazar DFOV Y en LAT +5 mm">+5</button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1346,6 +1372,7 @@ export class SimHUD {
         if (!part) return;
         e.preventDefault();
         try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+        const startGeom = getScoutBoxGeometry(cv, this._lastScoutCase, this._lastScoutState, view);
         drag = {
           id: e.pointerId,
           part,
@@ -1353,9 +1380,9 @@ export class SimHUD {
           py: pt.y,
           rangeStart: this._lastScoutState.rangeStart,
           rangeEnd: this._lastScoutState.rangeEnd,
-          fovCenterXMm: this._lastScoutState.fovCenterXMm || 0,
-          fovCenterYMm: this._lastScoutState.fovCenterYMm || 0,
-          fovMm: this._lastScoutState.fovMm || 240,
+          fovCenterXMm: startGeom.centerXMm,
+          fovCenterYMm: startGeom.centerYMm,
+          fovMm: startGeom.fovMm,
         };
       });
       cv.addEventListener('pointermove', (e) => {
@@ -2519,6 +2546,10 @@ export class SimHUD {
     const scanMode = state.scanMode || 'Helical';
     const rangeMm = Math.max(10, Math.round(Math.abs(state.rangeEnd - state.rangeStart) * 10));
     const sliceCount = Math.max(1, Math.round(rangeMm / sliceMm));
+    const maxOffMm = getScoutMaxOffsetMm(sfovMm, fovMm);
+    const centerXMm = clampScoutOffsetMm(state.fovCenterXMm ?? 0, sfovMm, fovMm);
+    const centerYMm = clampScoutOffsetMm(state.fovCenterYMm ?? 0, sfovMm, fovMm);
+    const fmtOffset = (v) => `${v > 0 ? '+' : ''}${v} mm`;
 
     const fovSlider = this.consoleModal.querySelector('#rngFovMm');
     fovSlider.max = String(sfovMm);
@@ -2527,6 +2558,14 @@ export class SimHUD {
     this.consoleModal.querySelector('#rngPlanTilt').value = String(tiltDeg);
     this.consoleModal.querySelector('#valPlanTilt').textContent = `${tiltDeg}°`;
     this.consoleModal.querySelector('#conSeriesSummary').textContent = `SFOV ${sfovMm} · Rango ${rangeMm} mm · ${sliceCount} cortes`;
+
+    const valCenterX = this.consoleModal.querySelector('#valCenterXMm');
+    const valCenterY = this.consoleModal.querySelector('#valCenterYMm');
+    if (valCenterX) valCenterX.textContent = fmtOffset(centerXMm);
+    if (valCenterY) valCenterY.textContent = fmtOffset(centerYMm);
+    this.consoleModal.querySelectorAll('[data-nudge="centerX"], [data-nudge="centerY"]').forEach((btn) => {
+      btn.disabled = maxOffMm <= 0;
+    });
 
     this.consoleModal.querySelectorAll('[data-sfov]').forEach((b) => {
       b.classList.toggle('active', Number(b.dataset.sfov) === sfovMm);
