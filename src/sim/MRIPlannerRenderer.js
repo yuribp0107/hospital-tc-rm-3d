@@ -1,4 +1,11 @@
 // MRIPlannerRenderer.js — Planificador Triplanar RM 3.0T nativo, offline y sincronizado en 3D (inspirado en planificador-rm-v3)
+import {
+  MRI_LOCALIZER_META,
+  MRI_RESULT_ATLAS_META,
+  getMRILocalizerFrameRect,
+  getMRIResultFrameRect,
+  getMRIDatasetInfo,
+} from './MedicalDatasets.js';
 
 export const LOCALIZER_SLICE_COUNT = 21;
 export const LOCALIZER_SLICE_CENTER = 11;
@@ -7,6 +14,9 @@ export const DEFAULT_WINDOW_WIDTH = 80;
 export const DEFAULT_WINDOW_LEVEL = 50;
 
 const CUSTOM_PLANE_IMAGES = { SAG: null, COR: null, AX: null };
+const BUILTIN_PLANE_SHEETS = { SAG: null, COR: null, AX: null };
+let BUILTIN_RESULT_ATLAS = null;
+let _mriDatasetsPreloaded = false;
 
 function normalizePlaneKey(plane) {
   const key = String(plane || '').toUpperCase();
@@ -28,6 +38,36 @@ export function getCustomMRIPlaneImage(plane) {
 
 export function hasCustomMRIPlaneImage(plane) {
   return Boolean(getCustomMRIPlaneImage(plane));
+}
+
+export function hasBuiltinMRIPlaneDataset(plane) {
+  const key = normalizePlaneKey(plane);
+  return Boolean(key && BUILTIN_PLANE_SHEETS[key]);
+}
+
+export function hasBuiltinMRIResultAtlas() {
+  return Boolean(BUILTIN_RESULT_ATLAS);
+}
+
+export function preloadDefaultMRIDatasets(onLoad) {
+  if (_mriDatasetsPreloaded || typeof Image === 'undefined') return;
+  _mriDatasetsPreloaded = true;
+
+  for (const [plane, src] of Object.entries(MRI_LOCALIZER_META.sheets)) {
+    const img = new Image();
+    img.onload = () => {
+      BUILTIN_PLANE_SHEETS[plane] = img;
+      onLoad?.('localizer', plane);
+    };
+    img.src = src;
+  }
+
+  const atlasImg = new Image();
+  atlasImg.onload = () => {
+    BUILTIN_RESULT_ATLAS = atlasImg;
+    onLoad?.('atlas', null);
+  };
+  atlasImg.src = MRI_RESULT_ATLAS_META.src;
 }
 
 export function clearCustomMRIPlaneImage(plane) {
@@ -810,10 +850,11 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
   }
 
-  // Fondo anatómico o imagen personalizada con filtro Window/Level aplicado solo a la imagen
+  // Fondo anatómico o imagen personalizada/real con filtro Window/Level aplicado solo a la imagen
   ctx.save();
   if ('filter' in ctx) ctx.filter = wl.cssFilter;
   const custom = CUSTOM_PLANE_IMAGES[planeKey];
+  const builtinSheet = BUILTIN_PLANE_SHEETS[planeKey];
   if (custom) {
     const padX = 10;
     const padTop = 19;
@@ -829,6 +870,18 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
     const dy = padTop + (availH - dh) * 0.5;
     ctx.globalAlpha = 0.94;
     ctx.drawImage(custom, dx, dy, dw, dh);
+  } else if (builtinSheet) {
+    const padX = 10;
+    const padTop = 19;
+    const padBot = 19;
+    const availW = Math.max(10, W - padX * 2);
+    const availH = Math.max(10, H - padTop - padBot);
+    const side = Math.min(availW, availH);
+    const dx = padX + (availW - side) * 0.5;
+    const dy = padTop + (availH - side) * 0.5;
+    const rect = getMRILocalizerFrameRect(sliceIdx);
+    ctx.globalAlpha = 0.96;
+    ctx.drawImage(builtinSheet, rect.sx, rect.sy, rect.sw, rect.sh, dx, dy, side, side);
   } else {
     drawProceduralBrain(ctx, W, H, planeKey, sliceIdx);
   }
@@ -990,7 +1043,7 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
   const imaW = ctx.measureText(imaText).width + 8;
   ctx.fillStyle = 'rgba(4, 7, 18, 0.76)';
   ctx.fillRect(4, 21, imaW, 14);
-  ctx.fillStyle = custom ? '#a78bfa' : '#94a3b8';
+  ctx.fillStyle = custom ? '#a78bfa' : builtinSheet ? '#67e8f9' : '#94a3b8';
   ctx.fillText(imaText, 8, 31);
 
   if (opts?.dragBadge) {
@@ -1246,55 +1299,115 @@ export function renderMRIResultSlice(canvas, planCase, state, evalRes, isIdeal =
   ctx.fillStyle = '#03060f';
   ctx.fillRect(0, 0, W, H);
 
-  const shiftX = isIdeal ? 0 : ((state.centerX - planCase.targetCenter.x) * 60);
-  const shiftY = isIdeal ? 0 : ((state.centerY - planCase.targetCenter.y) * 60);
+  const shiftX = isIdeal ? 0 : (((state?.centerX ?? planCase.targetCenter.x) - planCase.targetCenter.x) * 60);
+  const shiftY = isIdeal ? 0 : (((state?.centerY ?? planCase.targetCenter.y) - planCase.targetCenter.y) * 60);
+  const angDeltaSag = isIdeal ? 0 : ((state?.sagAngleDeg ?? planCase.targetSagAngleDeg) - planCase.targetSagAngleDeg);
+  const angDeltaCor = isIdeal ? 0 : ((state?.corAngleDeg ?? planCase.targetCorAngleDeg) - planCase.targetCorAngleDeg);
+  const tiltDeg = Math.max(-18, Math.min(18, (angDeltaSag + angDeltaCor) * 0.35));
+  const fovScale = isIdeal
+    ? 1.0
+    : Math.max(0.78, Math.min(1.26, (planCase.fovXMm || 210) / Math.max(120, state?.fovXMm || planCase.fovXMm || 210)));
+
+  const useRealAtlas = Boolean(
+    BUILTIN_RESULT_ATLAS &&
+    (BUILTIN_RESULT_ATLAS.complete === undefined || BUILTIN_RESULT_ATLAS.complete) &&
+    (BUILTIN_RESULT_ATLAS.naturalWidth === undefined || BUILTIN_RESULT_ATLAS.naturalWidth > 0)
+  );
 
   ctx.save();
-  ctx.translate(cx - shiftX, cy - shiftY);
-
-  // Tabla ósea cortical oscura en RM
-  ctx.fillStyle = isT1 ? '#64748b' : '#334155';
   ctx.beginPath();
-  ctx.ellipse(0, 0, W * 0.34, H * 0.39, 0, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.rect(6, 18, W - 12, H - 32);
+  ctx.clip();
 
-  // Sustancia blanca / gris según ponderación
-  ctx.fillStyle = isT1 ? '#94a3b8' : '#64748b';
-  ctx.beginPath();
-  ctx.ellipse(0, 2, W * 0.30, H * 0.35, 0, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.translate(cx - shiftX, cy + 2 - shiftY);
+  if (tiltDeg !== 0) ctx.rotate((tiltDeg * Math.PI) / 180);
+  if (fovScale !== 1.0) ctx.scale(fovScale, fovScale);
 
-  ctx.fillStyle = isT1 ? '#cbd5e1' : '#475569';
-  ctx.beginPath();
-  ctx.ellipse(0, 2, W * 0.22, H * 0.26, 0, 0, Math.PI * 2);
-  ctx.fill();
+  if (useRealAtlas) {
+    const rect = getMRIResultFrameRect(planCase?.id, seq);
+    const drawSide = Math.min(W - 18, H - 36);
+    const half = drawSide * 0.5;
+    ctx.drawImage(BUILTIN_RESULT_ATLAS, rect.sx, rect.sy, rect.sw, rect.sh, -half, -half, drawSide, drawSide);
 
-  // LCR ventricular (brillante en T2/STIR, hipointenso en T1/FLAIR)
-  ctx.fillStyle = (isT1 || isFLAIR) ? '#090f1d' : '#f1f5f9';
-  ctx.beginPath();
-  ctx.ellipse(-10, -10, 6, 17, 0.35, 0, Math.PI * 2);
-  ctx.ellipse(10, -10, 6, 17, -0.35, 0, Math.PI * 2);
-  ctx.ellipse(-10, 18, 5, 13, -0.35, 0, Math.PI * 2);
-  ctx.ellipse(10, 18, 5, 13, 0.35, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Halo hiperintenso FLAIR en caso ACV / Epilepsia
-  if (isFLAIR || seq === 'STIR') {
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
+    // Artefacto real de solapamiento (wrap-around / aliasing) copiando borde contralateral
+    if (!isIdeal && evalRes?.aliasingRisk) {
+      const stripSrc = Math.round(rect.sw * 0.14);
+      const stripDst = Math.round(drawSide * 0.14);
+      ctx.save();
+      ctx.globalAlpha = 0.58;
+      ctx.drawImage(
+        BUILTIN_RESULT_ATLAS,
+        rect.sx + rect.sw - stripSrc, rect.sy, stripSrc, rect.sh,
+        -half, -half, stripDst, drawSide
+      );
+      ctx.drawImage(
+        BUILTIN_RESULT_ATLAS,
+        rect.sx, rect.sy, stripSrc, rect.sh,
+        half - stripDst, -half, stripDst, drawSide
+      );
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.24)';
+      ctx.fillRect(-half, -half, stripDst, drawSide);
+      ctx.fillRect(half - stripDst, -half, stripDst, drawSide);
+      ctx.restore();
+    }
+  } else {
+    // Tabla ósea cortical oscura en RM (fallback procedural)
+    ctx.fillStyle = isT1 ? '#64748b' : '#334155';
     ctx.beginPath();
-    ctx.arc(-22, -6, 9, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, W * 0.34, H * 0.39, 0, 0, Math.PI * 2);
     ctx.fill();
-  }
 
-  // Artefacto de solapamiento (Aliasing / Wrap-around) si FOV fase muy estrecho
-  if (!isIdeal && evalRes?.aliasingRisk) {
-    ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
-    ctx.fillRect(-W * 0.35, -H * 0.22, 16, H * 0.44);
-    ctx.fillRect(W * 0.35 - 16, -H * 0.22, 16, H * 0.44);
+    // Sustancia blanca / gris según ponderación
+    ctx.fillStyle = isT1 ? '#94a3b8' : '#64748b';
+    ctx.beginPath();
+    ctx.ellipse(0, 2, W * 0.30, H * 0.35, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = isT1 ? '#cbd5e1' : '#475569';
+    ctx.beginPath();
+    ctx.ellipse(0, 2, W * 0.22, H * 0.26, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // LCR ventricular (brillante en T2/STIR, hipointenso en T1/FLAIR)
+    ctx.fillStyle = (isT1 || isFLAIR) ? '#090f1d' : '#f1f5f9';
+    ctx.beginPath();
+    ctx.ellipse(-10, -10, 6, 17, 0.35, 0, Math.PI * 2);
+    ctx.ellipse(10, -10, 6, 17, -0.35, 0, Math.PI * 2);
+    ctx.ellipse(-10, 18, 5, 13, -0.35, 0, Math.PI * 2);
+    ctx.ellipse(10, 18, 5, 13, 0.35, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (isFLAIR || seq === 'STIR') {
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
+      ctx.beginPath();
+      ctx.arc(-22, -6, 9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (!isIdeal && evalRes?.aliasingRisk) {
+      ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
+      ctx.fillRect(-W * 0.35, -H * 0.22, 16, H * 0.44);
+      ctx.fillRect(W * 0.35 - 16, -H * 0.22, 16, H * 0.44);
+    }
   }
   ctx.restore();
 
   ctx.fillStyle = isIdeal ? '#34d399' : '#e879f9';
   ctx.font = 'bold 10px monospace';
   ctx.fillText(isIdeal ? `IDEAL · ${seq}` : `ADQUIRIDO · ${seq}`, 8, 14);
+
+  if (!isIdeal && evalRes?.aliasingRisk) {
+    ctx.fillStyle = '#fbbf24';
+    ctx.textAlign = 'right';
+    ctx.font = 'bold 9px monospace';
+    ctx.fillText('FOLD-OVER', W - 8, 14);
+    ctx.textAlign = 'left';
+  }
+
+  if (useRealAtlas) {
+    const dsInfo = getMRIDatasetInfo(planCase, seq);
+    ctx.fillStyle = 'rgba(103, 232, 249, 0.8)';
+    ctx.font = 'bold 8.5px monospace';
+    ctx.fillText(dsInfo.resultSource, 8, H - 5);
+  }
 }

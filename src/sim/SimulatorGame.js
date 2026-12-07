@@ -28,6 +28,7 @@ import {
   DEFAULT_WINDOW_LEVEL,
   createInitialMRIPlanState,
   evaluateMRIPlanning,
+  preloadDefaultMRIDatasets,
 } from './MRIPlannerRenderer.js';
 import { SimHUD } from '../ui/SimHUD.js';
 import { buildServiceWorklist, getNextWorklistItem, getLinkedPlanCaseId } from './ServiceWorklist.js';
@@ -301,10 +302,20 @@ export class SimulatorGame {
       this._openServiceHub({ previewWorld: initialWorld, silent: true });
     }
 
-    preloadDefaultScouts(() => {
+    preloadDefaultScouts((_caseId, view) => {
       if (this.mode === 'console') {
         const dm = typeof computeDoseMetrics === 'function' ? computeDoseMetrics(this.simState, this.currentCase) : null;
         this.hud.syncConsoleAll(this.currentCase, this.simState, dm);
+      } else if (view === 'AXIAL' && this.mode === 'results') {
+        this.hud.refreshCTResultsCanvases?.();
+      }
+    });
+
+    preloadDefaultMRIDatasets((kind) => {
+      if (kind === 'localizer' && this.mode === 'mri-console') {
+        this.hud.syncMRIPlanner(this.currentMRIPlanCase, this.mriPlanState);
+      } else if (kind === 'atlas' && this.mode === 'mri-plan-results') {
+        this.hud.refreshMRIPlanResultsCanvases?.();
       }
     });
   }

@@ -1,31 +1,36 @@
 // ScoutRenderer.js — Planificador interactivo sobre Topograma (estilo consola Toshiba Aquilion) y cortes axiales TC
 import { computeDoseMetrics } from './CTCases.js';
+import { CT_SCOUT_ASSETS, CT_AXIAL_ASSETS, getCTDatasetInfo } from './MedicalDatasets.js';
 
 // Registro de imágenes radiológicas reales opcionales cargadas por el usuario (por caseId + view)
 const CUSTOM_SCOUTS = new Map();
-
-// Imágenes radiológicas reales incluidas por defecto en assets/scouts/
-const DEFAULT_SCOUT_ASSETS = {
-  'craneo:LAT': './assets/scouts/craneo_lat.png',
-  'torax:LAT': './assets/scouts/torax_lat.png',
-  'torax:AP': './assets/scouts/torax_ap.png',
-};
+const BUILTIN_SCOUTS = new Map();
+const BUILTIN_AXIALS = new Map();
 
 let _defaultsPreloaded = false;
 export function preloadDefaultScouts(onLoad) {
-  if (_defaultsPreloaded) return;
+  if (_defaultsPreloaded || typeof Image === 'undefined') return;
   _defaultsPreloaded = true;
-  for (const [key, src] of Object.entries(DEFAULT_SCOUT_ASSETS)) {
-    if (CUSTOM_SCOUTS.has(key)) continue;
+
+  for (const [key, src] of Object.entries(CT_SCOUT_ASSETS)) {
     const [caseId, view] = key.split(':');
     const img = new Image();
     img.onload = () => {
+      BUILTIN_SCOUTS.set(key, img);
       if (!CUSTOM_SCOUTS.has(key)) {
-        CUSTOM_SCOUTS.set(key, img);
         onLoad?.(caseId, view);
       }
     };
     img.src = src;
+  }
+
+  for (const [caseId, src] of Object.entries(CT_AXIAL_ASSETS)) {
+    const axImg = new Image();
+    axImg.onload = () => {
+      BUILTIN_AXIALS.set(caseId, axImg);
+      onLoad?.(caseId, 'AXIAL');
+    };
+    axImg.src = src;
   }
 }
 
@@ -33,8 +38,17 @@ export function setCustomScoutImage(caseId, view, img) {
   CUSTOM_SCOUTS.set(`${caseId}:${view}`, img);
 }
 
+export function hasUserCustomScout(caseId, view) {
+  return CUSTOM_SCOUTS.has(`${caseId}:${view}`);
+}
+
 export function getCustomScoutImage(caseId, view) {
-  return CUSTOM_SCOUTS.get(`${caseId}:${view}`) || null;
+  const key = `${caseId}:${view}`;
+  return CUSTOM_SCOUTS.get(key) || BUILTIN_SCOUTS.get(key) || null;
+}
+
+export function getRealCTAxialImage(caseId) {
+  return BUILTIN_AXIALS.get(caseId) || null;
 }
 
 export function clearCustomScoutImage(caseId, view) {
@@ -657,28 +671,54 @@ export function renderAxialResult(canvas, clinicalCase, evalResult, isIdeal = fa
 
   const id = clinicalCase.id;
   const hasGoodContrast = isIdeal || !art.missingContrast;
+  const realAxialImg = getRealCTAxialImage(id);
+  const useRealAxial = Boolean(
+    realAxialImg &&
+    (realAxialImg.complete === undefined || realAxialImg.complete) &&
+    (realAxialImg.naturalWidth === undefined || realAxialImg.naturalWidth > 0)
+  );
 
-  if (id === 'craneo' || id === 'pediatrico') {
-    const k = id === 'pediatrico' ? 0.80 : 1.0;
-    ctx.fillStyle = '#e2e8f0';
-    ctx.beginPath(); ctx.ellipse(0, 0, 56 * k, 68 * k, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#64748b';
-    ctx.beginPath(); ctx.ellipse(0, 0, (id === 'pediatrico' ? 50 : 48) * k, (id === 'pediatrico' ? 62 : 60) * k, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(203, 213, 225, 0.35)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(0, -56 * k); ctx.lineTo(0, 56 * k); ctx.stroke();
-    ctx.fillStyle = '#1e293b';
-    ctx.beginPath(); ctx.ellipse(-10 * k, -4 * k, 5.5 * k, 14 * k, 0.25, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(10 * k, -4 * k, 5.5 * k, 14 * k, -0.25, 0, Math.PI * 2); ctx.fill();
+  if (useRealAxial) {
+    const drawSide = W * 0.90;
+    ctx.save();
+    if (!isIdeal && art.missingContrast && 'filter' in ctx) {
+      ctx.filter = 'contrast(0.82) brightness(0.90)';
+    }
+    ctx.drawImage(realAxialImg, -drawSide * 0.5, -drawSide * 0.5, drawSide, drawSide);
+    ctx.restore();
+    if ('filter' in ctx) ctx.filter = 'none';
 
-    if (art.lensIrradiation) {
-      ctx.fillStyle = '#38bdf8';
+    if ((id === 'craneo' || id === 'pediatrico') && art.lensIrradiation) {
+      const k = id === 'pediatrico' ? 0.80 : 1.0;
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.78)';
       ctx.beginPath(); ctx.arc(-21 * k, -51 * k, 7.5 * k, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.arc(21 * k, -51 * k, 7.5 * k, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#fef08a';
       ctx.font = 'bold 8.5px monospace';
       ctx.fillText('CRISTALINOS EXPUESTOS', -56, -63);
     }
+  } else {
+    if (id === 'craneo' || id === 'pediatrico') {
+      const k = id === 'pediatrico' ? 0.80 : 1.0;
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath(); ctx.ellipse(0, 0, 56 * k, 68 * k, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#64748b';
+      ctx.beginPath(); ctx.ellipse(0, 0, (id === 'pediatrico' ? 50 : 48) * k, (id === 'pediatrico' ? 62 : 60) * k, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(203, 213, 225, 0.35)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(0, -56 * k); ctx.lineTo(0, 56 * k); ctx.stroke();
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath(); ctx.ellipse(-10 * k, -4 * k, 5.5 * k, 14 * k, 0.25, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(10 * k, -4 * k, 5.5 * k, 14 * k, -0.25, 0, Math.PI * 2); ctx.fill();
+
+      if (art.lensIrradiation) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath(); ctx.arc(-21 * k, -51 * k, 7.5 * k, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(21 * k, -51 * k, 7.5 * k, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fef08a';
+        ctx.font = 'bold 8.5px monospace';
+        ctx.fillText('CRISTALINOS EXPUESTOS', -56, -63);
+      }
   } else if (id === 'senos') {
     ctx.fillStyle = '#e2e8f0';
     ctx.beginPath(); ctx.ellipse(0, 2, 54, 64, 0, 0, Math.PI * 2); ctx.fill();
@@ -792,6 +832,7 @@ export function renderAxialResult(canvas, clinicalCase, evalResult, isIdeal = fa
     ctx.beginPath(); ctx.moveTo(8, -4); ctx.lineTo(22, 16); ctx.stroke();
     ctx.fillStyle = '#e2e8f0';
     ctx.beginPath(); ctx.ellipse(0, -28, 14, 7, 0, 0, Math.PI * 2); ctx.fill();
+    }
   }
 
   if (art.beamHardening) {
@@ -825,7 +866,15 @@ export function renderAxialResult(canvas, clinicalCase, evalResult, isIdeal = fa
   ctx.fillStyle = isIdeal ? '#34d399' : '#38bdf8';
   ctx.font = 'bold 10px monospace';
   ctx.fillText(isIdeal ? 'REFERENCIA IDEAL' : 'CORTE ADQUIRIDO', 8, 14);
+  if (useRealAxial) {
+    ctx.fillStyle = 'rgba(103, 232, 249, 0.85)';
+    ctx.font = 'bold 8.5px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText('BD REAL', W - 8, 14);
+    ctx.textAlign = 'left';
+  }
   ctx.fillStyle = '#94a3b8';
+  ctx.font = 'bold 10px monospace';
   ctx.fillText(clinicalCase.target.orientation, 8, H - 8);
 
   if (clinicalCase.contrast?.required) {

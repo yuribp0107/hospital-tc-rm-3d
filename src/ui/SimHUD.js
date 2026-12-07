@@ -29,6 +29,11 @@ import {
   isWorklistItemCompleted,
   getNextWorklistItem,
 } from '../sim/ServiceWorklist.js';
+import {
+  DATASET_ATTRIBUTIONS,
+  getCTDatasetInfo,
+  getMRIDatasetInfo,
+} from '../sim/MedicalDatasets.js';
 
 const KV_OPTIONS = [80, 100, 120, 140];
 const SLICE_OPTIONS = [1.0, 1.5, 3.0, 5.0];
@@ -493,7 +498,10 @@ export class SimHUD {
       <div class="modal-card modal-console ui-panel">
         <div class="modal-header">
           <div>
-            <span class="tag-clinical tag-green">SALA DE MANDO · PLANIFICADOR TC</span>
+            <div class="header-tags">
+              <span class="tag-clinical tag-green">SALA DE MANDO · PLANIFICADOR TC</span>
+              <span class="dataset-provenance-pill" id="conDatasetBadge">🗄️ Base real · Open CT</span>
+            </div>
             <h2 id="conTitle">Consola de Planificación TC</h2>
             <p class="sub" id="conSummary"></p>
           </div>
@@ -702,6 +710,13 @@ export class SimHUD {
             <strong>Celular / Tablet:</strong>
             <p>Mitad izquierda: joystick virtual · Mitad derecha: cámara · Botones <b>Saltar</b>, <b>Correr</b> y <b>Usar</b>.</p>
           </div>
+          <div class="info-box">
+            <strong>Bases de datos médicas reales (acceso abierto):</strong>
+            <ul class="dataset-attrib-list">
+              ${DATASET_ATTRIBUTIONS.map((d) => `<li><b>${d.modality} · ${d.name}:</b> ${d.usage} <i>(${d.license})</i></li>`).join('')}
+            </ul>
+            <p style="margin-top:6px;">Detalle completo y licencias en <code>assets/ATTRIBUTION.md</code>.</p>
+          </div>
         </div>
       </div>
     `);
@@ -857,6 +872,7 @@ export class SimHUD {
             <div class="header-tags">
               <span class="panel-kicker">ZONA III · PLANIFICADOR TRIPLANAR RM 3.0T</span>
               <span class="tag-clinical" id="mriPlanPlaneBadge">PLANO AXIAL</span>
+              <span class="dataset-provenance-pill" id="mriDatasetBadge">🗄️ Base real · MNI152</span>
             </div>
             <h2 id="mriPlanCaseTitle">Cerebro Axial Estándar (Línea AC-PC)</h2>
             <p class="sub" id="mriPlanCasePatient">Paciente</p>
@@ -2398,6 +2414,12 @@ export class SimHUD {
   }
 
   syncConsoleAll(clinicalCase, state, doseMetrics) {
+    const conBadge = this.consoleModal.querySelector('#conDatasetBadge');
+    if (conBadge && clinicalCase) {
+      const ds = getCTDatasetInfo(clinicalCase.id);
+      conBadge.textContent = `🗄️ ${ds.badge}`;
+      conBadge.title = `${ds.source} (${ds.license})`;
+    }
     this.syncConsoleScout(clinicalCase, state);
     this.syncConsoleTech(clinicalCase, state, doseMetrics);
   }
@@ -2578,6 +2600,7 @@ export class SimHUD {
 
   showResultsModal(clinicalCase, evalResult, isNewRecord, { timedOut = false, difficulty = 'free', streak = 0, bestStreak = 0 } = {}) {
     this.hideAllPanels();
+    this._lastCTResultData = { clinicalCase, evalResult };
     this.resultsModal.querySelector('#resStars').textContent = '⭐'.repeat(evalResult.stars) + '☆'.repeat(3 - evalResult.stars);
 
     let title;
@@ -2631,6 +2654,15 @@ export class SimHUD {
     `).join('');
 
     this.resultsModal.classList.remove('hidden');
+  }
+
+  refreshCTResultsCanvases() {
+    if (!this.resultsModal || this.resultsModal.classList.contains('hidden') || !this._lastCTResultData) {
+      return;
+    }
+    const { clinicalCase, evalResult } = this._lastCTResultData;
+    renderAxialResult(this.resultsModal.querySelector('#resAcquiredCanvas'), clinicalCase, evalResult, false);
+    renderAxialResult(this.resultsModal.querySelector('#resIdealCanvas'), clinicalCase, evalResult, true);
   }
 
   setMRICamPreset(preset) {
@@ -2766,6 +2798,12 @@ export class SimHUD {
     this.mriConsoleModal.querySelector('#mriPlanCasePatient').textContent = `${planCase.patient} · ${planCase.urgency}`;
     this.mriConsoleModal.querySelector('#mriPlanCaseCounter').textContent = `Caso ${planCase.index}/${MRI_PLAN_CASES.length}`;
     this.mriConsoleModal.querySelector('#mriPlanPlaneBadge').textContent = `PLANO ${planState.planeMode}`;
+    const mriDsBadge = this.mriConsoleModal.querySelector('#mriDatasetBadge');
+    if (mriDsBadge) {
+      const ds = getMRIDatasetInfo(planCase, planState.sequenceType);
+      mriDsBadge.textContent = `🗄️ ${ds.badge}`;
+      mriDsBadge.title = `${ds.localizerSource} · ${ds.resultSource} (${ds.license})`;
+    }
     this.mriConsoleModal.querySelector('#mriPlanHintStrip').innerHTML =
       `<b>Meta geométrica:</b> ${planCase.targetHint}`;
 
@@ -2844,6 +2882,7 @@ export class SimHUD {
 
   showMRIPlanResultsModal(planCase, planState, evalRes) {
     this.hideAllPanels();
+    this._lastMRIPlanResultData = { planCase, planState, evalRes };
     this.mriPlanResultsModal.querySelector('#mriPlanResStars').textContent =
       '⭐'.repeat(evalRes.stars) + '☆'.repeat(3 - evalRes.stars);
     this.mriPlanResultsModal.querySelector('#mriPlanResTitle').textContent =
@@ -2865,5 +2904,14 @@ export class SimHUD {
     `).join('');
 
     this.mriPlanResultsModal.classList.remove('hidden');
+  }
+
+  refreshMRIPlanResultsCanvases() {
+    if (!this.mriPlanResultsModal || this.mriPlanResultsModal.classList.contains('hidden') || !this._lastMRIPlanResultData) {
+      return;
+    }
+    const { planCase, planState, evalRes } = this._lastMRIPlanResultData;
+    renderMRIResultSlice(this.mriPlanResultsModal.querySelector('#mriPlanResAcqCanvas'), planCase, planState, evalRes, false);
+    renderMRIResultSlice(this.mriPlanResultsModal.querySelector('#mriPlanResIdealCanvas'), planCase, planState, evalRes, true);
   }
 }
