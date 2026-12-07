@@ -35,21 +35,21 @@ function createMemoryStorage() {
   };
 }
 
-test('buildServiceWorklist builds all 31 unique cases interleaving TC and RM', () => {
+test('buildServiceWorklist builds all 43 unique cases interleaving TC and RM', () => {
   const worklist = buildServiceWorklist(CT_CASES, MRI_CASES, MRI_PLAN_CASES);
-  assert.equal(worklist.length, 31);
+  assert.equal(worklist.length, 43);
 
   const uids = new Set(worklist.map((it) => it.uid));
-  assert.equal(uids.size, 31);
+  assert.equal(uids.size, 43);
 
   const counts = getWorklistCounts(worklist, {});
-  assert.equal(counts.total, 31);
+  assert.equal(counts.total, 43);
   assert.equal(counts.tcTotal, 10);
-  assert.equal(counts.rmTotal, 21);
-  assert.equal(counts.posTotal, 8);
-  assert.equal(counts.planTotal, 13);
+  assert.equal(counts.rmTotal, 33);
+  assert.equal(counts.posTotal, 14);
+  assert.equal(counts.planTotal, 19);
   assert.equal(counts.completed, 0);
-  assert.equal(counts.pending, 31);
+  assert.equal(counts.pending, 43);
 
   // Primeros pacientes alternan TC y RM
   assert.equal(worklist[0].world, 'tc');
@@ -85,13 +85,13 @@ test('getNextWorklistItem advances across TC, PosiCoil RM, and Planificador RM w
 
   const countsAfterTwo = getWorklistCounts(worklist, save.data);
   assert.equal(countsAfterTwo.completed, 2);
-  assert.equal(countsAfterTwo.pending, 29);
+  assert.equal(countsAfterTwo.pending, 41);
   assert.equal(countsAfterTwo.tcDone, 1);
   assert.equal(countsAfterTwo.posDone, 1);
   assert.equal(countsAfterTwo.planDone, 0);
 });
 
-test('getNextWorklistItem wraps smoothly when all 31 studies are completed', () => {
+test('getNextWorklistItem wraps smoothly when all 43 studies are completed', () => {
   const storage = createMemoryStorage();
   const save = new Save(storage);
   const worklist = buildServiceWorklist(CT_CASES, MRI_CASES, MRI_PLAN_CASES);
@@ -101,7 +101,7 @@ test('getNextWorklistItem wraps smoothly when all 31 studies are completed', () 
   for (const p of MRI_PLAN_CASES) save.submitMRIResult('planificador', p.id, 900, 3);
 
   const counts = getWorklistCounts(worklist, save.data);
-  assert.equal(counts.completed, 31);
+  assert.equal(counts.completed, 43);
   assert.equal(counts.pending, 0);
 
   const wrapped = getNextWorklistItem(worklist, save.data, worklist[0].uid);
@@ -115,11 +115,11 @@ test('filterWorklist filters accurately across all categories', () => {
 
   save.submitCaseResult(CT_CASES[0].id, 850, 2);
 
-  assert.equal(filterWorklist(worklist, 'all', save.data).length, 31);
+  assert.equal(filterWorklist(worklist, 'all', save.data).length, 43);
   assert.equal(filterWorklist(worklist, 'tc', save.data).length, 10);
-  assert.equal(filterWorklist(worklist, 'posicoil', save.data).length, 8);
-  assert.equal(filterWorklist(worklist, 'planificador', save.data).length, 13);
-  assert.equal(filterWorklist(worklist, 'pending', save.data).length, 30);
+  assert.equal(filterWorklist(worklist, 'posicoil', save.data).length, 14);
+  assert.equal(filterWorklist(worklist, 'planificador', save.data).length, 19);
+  assert.equal(filterWorklist(worklist, 'pending', save.data).length, 42);
 });
 
 test('getLinkedPlanCaseId resolves all PosiCoil IDs to valid matching anatomy MRI_PLAN_CASES entries', () => {
@@ -136,6 +136,12 @@ test('getLinkedPlanCaseId resolves all PosiCoil IDs to valid matching anatomy MR
   assert.equal(getLinkedPlanCaseId('mri_06'), 'plan_11');
   assert.equal(getLinkedPlanCaseId('mri_07'), 'plan_09');
   assert.equal(getLinkedPlanCaseId('mri_08'), 'plan_13');
+  assert.equal(getLinkedPlanCaseId('mri_09'), 'plan_14');
+  assert.equal(getLinkedPlanCaseId('mri_10'), 'plan_15');
+  assert.equal(getLinkedPlanCaseId('mri_11'), 'plan_16');
+  assert.equal(getLinkedPlanCaseId('mri_12'), 'plan_17');
+  assert.equal(getLinkedPlanCaseId('mri_13'), 'plan_18');
+  assert.equal(getLinkedPlanCaseId('mri_14'), 'plan_19');
   assert.equal(getLinkedPlanCaseId('unknown_id'), 'plan_01');
 });
 

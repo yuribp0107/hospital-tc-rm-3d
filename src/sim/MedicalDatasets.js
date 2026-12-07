@@ -60,6 +60,28 @@ export const MRI_BODY_RESULT_ATLAS_META = {
   },
 };
 
+export const MRI_BODY2_RESULT_ATLAS_META = {
+  src: './assets/mri/results_body2_atlas.jpg',
+  cols: 4,
+  rows: 6,
+  tileWidth: 210,
+  tileHeight: 210,
+  seqColumns: {
+    'T1 SE': 0,
+    'T2 TSE': 1,
+    'FLAIR': 2,
+    'STIR': 3,
+  },
+  caseRows: {
+    plan_14: 0,
+    plan_15: 1,
+    plan_16: 2,
+    plan_17: 3,
+    plan_18: 4,
+    plan_19: 5,
+  },
+};
+
 export const MRI_ANATOMY_DATASETS = {
   brain: {
     id: 'brain',
@@ -183,6 +205,114 @@ export const MRI_ANATOMY_DATASETS = {
       'STIR': { source: 'Wrist MRI STIR', license: 'CC BY-SA 3.0' },
     },
   },
+  lumbar: {
+    id: 'lumbar',
+    label: 'COLUMNA LUMBAR',
+    atlasKey: 'body2',
+    sheets: {
+      SAG: './assets/mri/lumbar_sag_21.jpg',
+      COR: './assets/mri/lumbar_cor_21.jpg',
+      AX: './assets/mri/lumbar_ax_21.jpg',
+    },
+    localizerSource: 'Wikimedia Lumbar MRI T1FSE/T2/STIR + Ligamenta Flava T2 Ax',
+    license: 'CC BY-SA 3.0',
+    seqSources: {
+      'T1 SE': { source: 'Lumbar MRI T1FSE Sagital', license: 'CC BY-SA 3.0' },
+      'T2 TSE': { source: 'Lumbar MRI T2frFSE L1–S1', license: 'CC BY-SA 3.0' },
+      'FLAIR': { source: 'Lumbar MRT T2 Axial Ligamenta', license: 'CC BY-SA 3.0' },
+      'STIR': { source: 'Lumbar MRI STIR', license: 'CC BY-SA 3.0' },
+    },
+  },
+  hip: {
+    id: 'hip',
+    label: 'CADERA',
+    atlasKey: 'body2',
+    sheets: {
+      SAG: './assets/mri/hip_sag_21.jpg',
+      COR: './assets/mri/hip_cor_21.jpg',
+      AX: './assets/mri/hip_ax_21.jpg',
+    },
+    localizerSource: 'Wikimedia Pelvis MR Front + Pelvic MRI + NAVO/STIR Caderas',
+    license: 'CC BY-SA 3.0 / CC BY 4.0',
+    seqSources: {
+      'T1 SE': { source: 'Hip MRI AVN Cabeza Femoral (T1)', license: 'CC BY 4.0' },
+      'T2 TSE': { source: 'Pelvis MR Front Bilateral Caderas', license: 'CC BY-SA 3.0' },
+      'FLAIR': { source: 'Pelvic MRI Axial Cabezas Femorales', license: 'CC BY-SA 3.0' },
+      'STIR': { source: 'Hip MRI Transient Osteoporosis (STIR)', license: 'CC BY 4.0' },
+    },
+  },
+  liver: {
+    id: 'liver',
+    label: 'ABDOMEN SUP. / HÍGADO',
+    atlasKey: 'body2',
+    sheets: {
+      SAG: './assets/mri/liver_sag_21.jpg',
+      COR: './assets/mri/liver_cor_21.jpg',
+      AX: './assets/mri/liver_ax_21.jpg',
+    },
+    localizerSource: 'Wikimedia IPMN HBP T2/T1FS + MRCP Normalbefund',
+    license: 'CC BY-SA 3.0 / CC BY-SA 4.0',
+    seqSources: {
+      'T1 SE': { source: 'IPMN Abdomen T1W Axial', license: 'CC BY-SA 3.0' },
+      'T2 TSE': { source: 'IPMN Abdomen T2W Axial', license: 'CC BY-SA 3.0' },
+      'FLAIR': { source: 'Colangio-RM Normalbefund (MRCP)', license: 'CC BY-SA 4.0' },
+      'STIR': { source: 'IPMN Abdomen T1W Fat-Sat Coronal', license: 'CC BY-SA 3.0' },
+    },
+  },
+  ankle: {
+    id: 'ankle',
+    label: 'TOBILLO / PIE',
+    atlasKey: 'body2',
+    sheets: {
+      SAG: './assets/mri/ankle_sag_21.jpg',
+      COR: './assets/mri/ankle_cor_21.jpg',
+      AX: './assets/mri/ankle_ax_21.jpg',
+    },
+    localizerSource: 'Wikimedia MRT Fuß Normal + Edema T2 + Foot MRI SPIR',
+    license: 'CC BY-SA 4.0 / CC BY-SA 3.0',
+    seqSources: {
+      'T1 SE': { source: 'Foot/Ankle MRI T1W', license: 'CC BY-SA 3.0' },
+      'T2 TSE': { source: 'MRT Fuß Normal T2 Sagital', license: 'CC BY-SA 4.0' },
+      'FLAIR': { source: 'Tobillo Edema Óseo T2 FS Sagital', license: 'CC BY-SA 4.0' },
+      'STIR': { source: 'Foot/Ankle MRI SPIR Fat-Sat', license: 'CC BY-SA 3.0' },
+    },
+  },
+  prostate: {
+    id: 'prostate',
+    label: 'PRÓSTATA / PELVIS',
+    atlasKey: 'body2',
+    sheets: {
+      SAG: './assets/mri/prostate_sag_21.jpg',
+      COR: './assets/mri/prostate_cor_21.jpg',
+      AX: './assets/mri/prostate_ax_21.jpg',
+    },
+    localizerSource: 'Wikimedia Male Pelvic MRI T1FSE / T2frFSE / T2FSfrFSE',
+    license: 'CC BY-SA 3.0',
+    seqSources: {
+      'T1 SE': { source: 'Male Pelvis T1FSE Axial', license: 'CC BY-SA 3.0' },
+      'T2 TSE': { source: 'Prostate / Male Pelvis T2frFSE', license: 'CC BY-SA 3.0' },
+      'FLAIR': { source: 'Pelvic T2 Axial Multiparamétrico', license: 'CC BY-SA 3.0' },
+      'STIR': { source: 'Male Pelvis T2 Fat-Sat frFSE', license: 'CC BY-SA 3.0' },
+    },
+  },
+  breast: {
+    id: 'breast',
+    label: 'MAMA 3.0T',
+    atlasKey: 'body2',
+    sheets: {
+      SAG: './assets/mri/breast_sag_21.jpg',
+      COR: './assets/mri/breast_cor_21.jpg',
+      AX: './assets/mri/breast_ax_21.jpg',
+    },
+    localizerSource: 'Wikimedia Breast MRI T1W FSE ARC / T2W FSE / IDEAL',
+    license: 'CC BY-SA 3.0',
+    seqSources: {
+      'T1 SE': { source: 'Breast MRI T1W FSE ARC', license: 'CC BY-SA 3.0' },
+      'T2 TSE': { source: 'Breast MRI T2W FSE ARC', license: 'CC BY-SA 3.0' },
+      'FLAIR': { source: 'Breast MRI 04 Multiparamétrica', license: 'CC BY-SA 3.0' },
+      'STIR': { source: 'Breast MRI T2W IDEAL Fat-Sat', license: 'CC BY-SA 3.0' },
+    },
+  },
 };
 
 export const POSICOIL_REFERENCE_MAP = {
@@ -249,6 +379,54 @@ export const POSICOIL_REFERENCE_MAP = {
     previewLabel: 'Artro-RM Carpo T1 · Fibrocartílago TFCC',
     source: 'RM Carpo Kienböck (Xie et al.)',
     license: 'CC BY-SA 4.0',
+  },
+  mri_09: {
+    anatomy: 'lumbar',
+    planCaseId: 'plan_14',
+    sequence: 'T2 TSE',
+    previewLabel: 'Columna Lumbar T2 · Raquis L1–S1',
+    source: 'Wikimedia Lumbar MRI T1/T2 (N. Dilmen)',
+    license: 'CC BY-SA 3.0',
+  },
+  mri_10: {
+    anatomy: 'hip',
+    planCaseId: 'plan_15',
+    sequence: 'STIR',
+    previewLabel: 'Cadera Bilateral STIR · Edema / NAVO',
+    source: 'Wikimedia Hip MRI Transient Osteoporosis',
+    license: 'CC BY 4.0',
+  },
+  mri_11: {
+    anatomy: 'liver',
+    planCaseId: 'plan_16',
+    sequence: 'T2 TSE',
+    previewLabel: 'Abdomen Sup. / Hígado T2 · Colangio-RM',
+    source: 'Wikimedia IPMN & MRCP Normalbefund',
+    license: 'CC BY-SA 3.0 / 4.0',
+  },
+  mri_12: {
+    anatomy: 'ankle',
+    planCaseId: 'plan_17',
+    sequence: 'T2 TSE',
+    previewLabel: 'Tobillo / Retropié T2 · Aquiles y Astrágalo',
+    source: 'Wikimedia MRT des Fußes Normal',
+    license: 'CC BY-SA 4.0',
+  },
+  mri_13: {
+    anatomy: 'prostate',
+    planCaseId: 'plan_18',
+    sequence: 'T2 TSE',
+    previewLabel: 'Próstata T2 TSE · Protocolo PI-RADS',
+    source: 'Wikimedia Male Pelvic MRI (N. Dilmen)',
+    license: 'CC BY-SA 3.0',
+  },
+  mri_14: {
+    anatomy: 'breast',
+    planCaseId: 'plan_19',
+    sequence: 'STIR',
+    previewLabel: 'Mama Bilateral STIR · IDEAL Fat-Sat',
+    source: 'Wikimedia Breast MRI 3.0T (N. Dilmen)',
+    license: 'CC BY-SA 3.0',
   },
 };
 
@@ -356,6 +534,12 @@ const CASE_ANATOMY_BY_ID = {
   plan_11: 'abdomen',
   plan_12: 'cardiac',
   plan_13: 'wrist',
+  plan_14: 'lumbar',
+  plan_15: 'hip',
+  plan_16: 'liver',
+  plan_17: 'ankle',
+  plan_18: 'prostate',
+  plan_19: 'breast',
 };
 
 export const DATASET_ATTRIBUTIONS = [
@@ -383,8 +567,15 @@ export const DATASET_ATTRIBUTIONS = [
   {
     modality: 'RM 3.0T',
     name: 'Wikimedia Body MRI (N. Dilmen, Hellerhoff, T. Vendiš, Xie et al.)',
-    usage: 'Pilas multiparamétricas de Rodilla, Columna Cervical, Hombro, Abdomen/Pelvis y Muñeca/Carpo',
+    usage: 'Pilas de Rodilla, Columna Cervical/Lumbar, Hombro, Abdomen/Pelvis, Próstata, Tobillo/Pie, Muñeca y Mama',
     license: 'CC BY-SA 3.0 / 4.0 / CC BY 3.0',
+    url: 'https://commons.wikimedia.org',
+  },
+  {
+    modality: 'RM 3.0T',
+    name: 'Wikimedia IPMN, MRCP & MSK 3.0T',
+    usage: 'Colangio-RM (MRCP Normalbefund), IPMN Hepatobiliopancreático, Cadera (NAVO/STIR) y Tobillo Edema T2',
+    license: 'CC BY 4.0 / CC BY-SA 4.0 / CC BY-SA 3.0',
     url: 'https://commons.wikimedia.org',
   },
   {
@@ -435,9 +626,10 @@ export function getMRILocalizerFrameRect(sliceIdx) {
 }
 
 export function getMRIResultFrameRect(caseId, sequenceName = 'T2 TSE') {
-  const isBody = Object.prototype.hasOwnProperty.call(MRI_BODY_RESULT_ATLAS_META.caseRows, caseId);
-  const meta = isBody ? MRI_BODY_RESULT_ATLAS_META : MRI_RESULT_ATLAS_META;
-  const atlasKey = isBody ? 'body' : 'brain';
+  const isBody2 = Object.prototype.hasOwnProperty.call(MRI_BODY2_RESULT_ATLAS_META.caseRows, caseId);
+  const isBody = !isBody2 && Object.prototype.hasOwnProperty.call(MRI_BODY_RESULT_ATLAS_META.caseRows, caseId);
+  const meta = isBody2 ? MRI_BODY2_RESULT_ATLAS_META : isBody ? MRI_BODY_RESULT_ATLAS_META : MRI_RESULT_ATLAS_META;
+  const atlasKey = isBody2 ? 'body2' : isBody ? 'body' : 'brain';
   const row = Object.prototype.hasOwnProperty.call(meta.caseRows, caseId)
     ? meta.caseRows[caseId]
     : 0;

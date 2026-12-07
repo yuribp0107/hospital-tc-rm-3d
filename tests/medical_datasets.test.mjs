@@ -23,6 +23,7 @@ import {
   MRI_LOCALIZER_META,
   MRI_RESULT_ATLAS_META,
   MRI_BODY_RESULT_ATLAS_META,
+  MRI_BODY2_RESULT_ATLAS_META,
   MRI_ANATOMY_DATASETS,
   POSICOIL_REFERENCE_MAP,
   CT_SCOUT_ASSETS,
@@ -50,9 +51,12 @@ function walkFiles(dirPath) {
   return out;
 }
 
-test('all referenced MRI (7 anatomies x 3 planes + 2 atlases) and CT dataset files exist on disk and exceed 2000 bytes', () => {
+test('all referenced MRI (13 anatomies x 3 planes + 3 atlases) and CT dataset files exist on disk and exceed 2000 bytes', () => {
   const anatomyKeys = Object.keys(MRI_ANATOMY_DATASETS);
-  assert.deepEqual(anatomyKeys.sort(), ['abdomen', 'brain', 'cardiac', 'cervical', 'knee', 'shoulder', 'wrist']);
+  assert.deepEqual(
+    anatomyKeys.sort(),
+    ['abdomen', 'ankle', 'brain', 'breast', 'cardiac', 'cervical', 'hip', 'knee', 'liver', 'lumbar', 'prostate', 'shoulder', 'wrist'],
+  );
 
   const mriLocalizerPaths = [];
   for (const key of anatomyKeys) {
@@ -62,18 +66,19 @@ test('all referenced MRI (7 anatomies x 3 planes + 2 atlases) and CT dataset fil
       mriLocalizerPaths.push(entry.sheets[plane]);
     }
   }
-  assert.equal(mriLocalizerPaths.length, 21);
+  assert.equal(mriLocalizerPaths.length, 39);
 
   const allPaths = [
     ...Object.values(MRI_LOCALIZER_META.sheets),
     ...mriLocalizerPaths,
     MRI_RESULT_ATLAS_META.src,
     MRI_BODY_RESULT_ATLAS_META.src,
+    MRI_BODY2_RESULT_ATLAS_META.src,
     ...Object.values(CT_SCOUT_ASSETS),
     ...Object.values(CT_AXIAL_ASSETS),
   ];
 
-  assert.ok(allPaths.length >= 50);
+  assert.ok(allPaths.length >= 69);
   for (const rel of allPaths) {
     const abs = path.resolve(ROOT_DIR, rel);
     assert.ok(fs.existsSync(abs), `Missing medical dataset asset: ${rel}`);
@@ -82,7 +87,7 @@ test('all referenced MRI (7 anatomies x 3 planes + 2 atlases) and CT dataset fil
   }
 });
 
-test('assets/ATTRIBUTION.md documents all open databases and total assets/ stays under 4.5 MB', () => {
+test('assets/ATTRIBUTION.md documents all open databases and total assets/ stays under 6.5 MB', () => {
   const attribPath = path.join(ROOT_DIR, 'assets', 'ATTRIBUTION.md');
   assert.ok(fs.existsSync(attribPath), 'assets/ATTRIBUTION.md must exist');
   const md = fs.readFileSync(attribPath, 'utf8');
@@ -98,14 +103,20 @@ test('assets/ATTRIBUTION.md documents all open databases and total assets/ stays
     'Pelvic MRI',
     '4-CH cine',
     'Kienbock',
+    'Lumbar MRI',
+    'Pelvis MR',
+    'IPMN',
+    'MRCP',
+    'Breast MRI',
+    'Fußes',
   ]) {
     assert.ok(md.includes(required), `ATTRIBUTION.md should cite ${required}`);
   }
 
   const assetsFiles = walkFiles(path.join(ROOT_DIR, 'assets'));
   const totalBytes = assetsFiles.reduce((acc, f) => acc + fs.statSync(f).size, 0);
-  assert.ok(totalBytes < 4.5 * 1024 * 1024, `assets/ size (${totalBytes} B) exceeds 4.5 MB budget`);
-  assert.ok(DATASET_ATTRIBUTIONS.length >= 8);
+  assert.ok(totalBytes < 6.5 * 1024 * 1024, `assets/ size (${totalBytes} B) exceeds 6.5 MB budget`);
+  assert.ok(DATASET_ATTRIBUTIONS.length >= 9);
 });
 
 test('every CT case has real axial and matching topogram scout assets', () => {
@@ -125,18 +136,21 @@ test('every CT case has real axial and matching topogram scout assets', () => {
   }
 });
 
-test('all 13 MRI plan cases and 4 sequences map to 52 unique valid rects across results_atlas.jpg and results_body_atlas.jpg', () => {
-  assert.equal(MRI_PLAN_CASES.length, 13);
+test('all 19 MRI plan cases and 4 sequences map to 76 unique valid rects across 3 result atlases', () => {
+  assert.equal(MRI_PLAN_CASES.length, 19);
   const seqs = ['T1 SE', 'T2 TSE', 'FLAIR', 'STIR'];
   const seen = new Set();
 
   for (const planCase of MRI_PLAN_CASES) {
     assert.ok(planCase.anatomy && MRI_ANATOMY_DATASETS[planCase.anatomy], `Invalid anatomy on ${planCase.id}`);
-    const isBrain = planCase.anatomy === 'brain';
-    const meta = isBrain ? MRI_RESULT_ATLAS_META : MRI_BODY_RESULT_ATLAS_META;
-    const expectedAtlasKey = isBrain ? 'brain' : 'body';
+    const expectedAtlasKey = MRI_ANATOMY_DATASETS[planCase.anatomy].atlasKey;
+    const meta = expectedAtlasKey === 'brain'
+      ? MRI_RESULT_ATLAS_META
+      : expectedAtlasKey === 'body'
+        ? MRI_BODY_RESULT_ATLAS_META
+        : MRI_BODY2_RESULT_ATLAS_META;
     const atlasW = meta.cols * meta.tileWidth;   // 840
-    const atlasH = meta.rows * meta.tileHeight;  // 1470 (brain) or 1260 (body)
+    const atlasH = meta.rows * meta.tileHeight;  // 1470 (brain) or 1260 (body / body2)
 
     assert.ok(
       Object.prototype.hasOwnProperty.call(meta.caseRows, planCase.id),
@@ -163,11 +177,11 @@ test('all 13 MRI plan cases and 4 sequences map to 52 unique valid rects across 
       assert.ok(mriInfo.license.length > 0);
     }
   }
-  assert.equal(seen.size, 52);
+  assert.equal(seen.size, 76);
 });
 
 test('every PosiCoil MRI case maps to a valid anatomical reference preview and matching linked Planificador case', () => {
-  assert.equal(MRI_CASES.length, 8);
+  assert.equal(MRI_CASES.length, 14);
   const planById = new Map(MRI_PLAN_CASES.map((p) => [p.id, p]));
 
   for (const mriCase of MRI_CASES) {
@@ -207,14 +221,17 @@ test('getMRILocalizerFrameRect maps 1..21 uniquely inside 1344x576 and clamps ou
 test('preload helpers are safe no-ops in Node and leave custom upload flags clean', () => {
   assert.doesNotThrow(() => preloadDefaultMRIDatasets());
   assert.doesNotThrow(() => preloadMRIDatasetForAnatomy('knee'));
+  assert.doesNotThrow(() => preloadMRIDatasetForAnatomy('lumbar'));
   assert.doesNotThrow(() => preloadScoutsSafely());
   assert.equal(hasCustomMRIPlaneImage('SAG'), false);
   assert.equal(hasCustomMRIPlaneImage('COR'), false);
   assert.equal(hasCustomMRIPlaneImage('AX'), false);
   assert.equal(hasBuiltinMRIPlaneDataset('SAG'), false);
   assert.equal(hasBuiltinMRIPlaneDataset('SAG', 'knee'), false);
+  assert.equal(hasBuiltinMRIPlaneDataset('SAG', 'lumbar'), false);
   assert.equal(hasBuiltinMRIResultAtlas(), false);
   assert.equal(hasBuiltinMRIResultAtlas('knee'), false);
+  assert.equal(hasBuiltinMRIResultAtlas('lumbar'), false);
   assert.equal(hasUserCustomScout('craneo', 'LAT'), false);
   assert.equal(getRealCTAxialImage('craneo'), null);
 });

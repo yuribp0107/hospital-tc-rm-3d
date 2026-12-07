@@ -9,6 +9,12 @@ export const LINKED_MRI_PLAN_FOR_POSICOIL = Object.freeze({
   mri_06: 'plan_11', // Abdomen / Pelvis -> Abdomen / Pelvis Coronal Entero-RM
   mri_07: 'plan_09', // Columna Cervical 3.0T -> Sagital Cervical C1-T1 y Médula
   mri_08: 'plan_13', // Artro-RM Muñeca (Superman) -> Coronal Carpo y Fibrocartílago
+  mri_09: 'plan_14', // Columna Lumbar -> Sagital Lumbar L1-S1 y Discos
+  mri_10: 'plan_15', // Cadera Bilateral -> Coronal Caderas STIR (NAVO)
+  mri_11: 'plan_16', // Abdomen Superior / Hígado -> Axial Abdomen Superior & MRCP
+  mri_12: 'plan_17', // Tobillo y Pie Derecho -> Sagital Tobillo y Retropié
+  mri_13: 'plan_18', // Próstata Multiparamétrica -> Axial Oblicuo Próstata PI-RADS
+  mri_14: 'plan_19', // Mama Bilateral 3.0T -> Axial Bilateral Mama IDEAL FS
 });
 
 export function getLinkedPlanCaseId(posicoilCaseId) {

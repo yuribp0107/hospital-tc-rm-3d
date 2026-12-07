@@ -464,7 +464,7 @@ test('Save maintains legacy v1 backward compatibility with safe defaults', () =>
   });
 });
 
-test('Save isolates MRI tracks from CT completed and sums all 31 cases cleanly', () => {
+test('Save isolates MRI tracks from CT completed and sums all 43 cases cleanly', () => {
   const storage = createMemoryStorage();
   const save = new Save(storage);
 
@@ -493,17 +493,17 @@ test('Save isolates MRI tracks from CT completed and sums all 31 cases cleanly',
   assert.equal(save.getBest('mri_01'), null);
   assert.equal(save.getBest('plan_01'), null);
 
-  // Summary sums all 31 cases (10 CT + 8 PosiCoil + 13 Planificador)
+  // Summary sums all 43 cases (10 CT + 14 PosiCoil + 19 Planificador)
   const summary = save.getProgressSummary();
   assert.equal(summary.ctCompleted, 2);
   assert.equal(summary.ctTotal, 10);
   assert.equal(summary.mriPosCompleted, 2);
-  assert.equal(summary.mriPosTotal, 8);
+  assert.equal(summary.mriPosTotal, 14);
   assert.equal(summary.mriPlanCompleted, 1);
-  assert.equal(summary.mriPlanTotal, 13);
+  assert.equal(summary.mriPlanTotal, 19);
   assert.equal(summary.totalCompleted, 5);
-  assert.equal(summary.totalCases, 31);
-  assert.equal(summary.completionPct, Math.round((5 / 31) * 100));
+  assert.equal(summary.totalCases, 43);
+  assert.equal(summary.completionPct, Math.round((5 / 43) * 100));
 
   // Reload from storage verifies persistence of all tracks
   const reloaded = new Save(storage);

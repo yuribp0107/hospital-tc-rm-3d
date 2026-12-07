@@ -31,9 +31,10 @@ const CT_ACCESSORY_SHORT = Object.freeze({
 const MRI_COIL_SHORT = Object.freeze({
   head: 'Head/Neck 64',
   body: 'Body 18',
+  spine: 'Spine 32',
   shoulder: 'Shoulder 16',
   wrist: 'Hand/Wrist 16',
-  knee: 'Knee 15',
+  knee: 'Knee/Ankle 15',
   none: 'Sin antena',
 });
 
@@ -41,12 +42,15 @@ const MRI_COIL_CFG_SHORT = Object.freeze({
   FIXED_CAGE: 'Jaula Fija',
   TRANSVERSAL: 'Transversal',
   LONGITUDINAL: 'Longitudinal',
+  LUMBAR_SPINE: 'Lumbar (L1-S1)',
+  THORACIC_SPINE: 'Dorsal (T1-T12)',
   LEFT_SHOULDER: 'Hombro Izq.',
   RIGHT_SHOULDER: 'Hombro Der.',
   SIDE_SUPINE: 'Lateral Cadera',
   SUPERMAN_PRONE: 'Superman Prono',
   RIGHT_KNEE: 'Rodilla Der.',
   LEFT_KNEE: 'Rodilla Izq.',
+  RIGHT_ANKLE: 'Tobillo Der.',
 });
 
 function clamp(v, lo, hi) {

@@ -913,6 +913,10 @@ export class MRIScanner {
       this.coils.body.rotation.y = isLong ? Math.PI / 2 : 0;
       this.coils.body.position.set(0, 0, (isLong ? 0.06 : -0.22) * zFlip);
     }
+    if (this.coils.spine) {
+      const isLumbar = this._coilConfig === 'LUMBAR_SPINE';
+      this.coils.spine.position.set(0, 0, (isLumbar ? 0.04 : -0.18) * zFlip);
+    }
     if (this.coils.shoulder) {
       const isLeft = this._coilConfig === 'LEFT_SHOULDER';
       this.coils.shoulder.position.set((isLeft ? 0.27 : -0.27) * xFlip, 0, -0.36 * zFlip);
@@ -920,7 +924,8 @@ export class MRIScanner {
     }
     if (this.coils.knee) {
       const isLeft = this._coilConfig === 'LEFT_KNEE';
-      this.coils.knee.position.set((isLeft ? 0.11 : -0.11) * xFlip, 0, 0.72 * zFlip);
+      const isAnkle = this._coilConfig === 'RIGHT_ANKLE';
+      this.coils.knee.position.set((isLeft ? 0.11 : -0.11) * xFlip, 0, (isAnkle ? 0.96 : 0.72) * zFlip);
     }
     if (this.coils.wrist) {
       if (this._coilConfig === 'SUPERMAN_PRONE') {
