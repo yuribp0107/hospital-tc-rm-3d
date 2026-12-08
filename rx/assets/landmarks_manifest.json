@@ -1,0 +1,192 @@
+{
+  "version": "1.0.0",
+  "coordinateSystem": "threejs-y-up-meters",
+  "patientRootWorldPosition": [
+    0.2,
+    0.0,
+    -0.34
+  ],
+  "wallBuckyCenterWorld": [
+    0.0,
+    1.28,
+    -0.5
+  ],
+  "detectorSizeMeters": [
+    0.43,
+    0.43
+  ],
+  "sidMeters": 1.0,
+  "poses": {
+    "neutral": {
+      "R_HumeralHead_Superior": [
+        -0.167357,
+        1.447146,
+        -0.042172
+      ],
+      "R_HumeralHead_Center": [
+        -0.166,
+        1.426,
+        -0.045
+      ],
+      "R_GreaterTubercle": [
+        -0.190262,
+        1.423687,
+        -0.01813
+      ],
+      "R_LesserTubercle": [
+        -0.162465,
+        1.415728,
+        -0.015302
+      ],
+      "R_Humerus_Midshaft": [
+        -0.183517,
+        1.276859,
+        -0.037929
+      ],
+      "R_MedialEpicondyle": [
+        -0.173106,
+        1.131779,
+        -0.058435
+      ],
+      "R_LateralEpicondyle": [
+        -0.212608,
+        1.134541,
+        -0.018837
+      ],
+      "R_ElbowJoint_Distal": [
+        -0.194399,
+        1.121239,
+        -0.037929
+      ],
+      "R_Acromion": [
+        -0.182,
+        1.472,
+        -0.051
+      ],
+      "R_Glenoid_Center": [
+        -0.142,
+        1.424,
+        -0.047
+      ],
+      "R_Olecranon": [
+        -0.197376,
+        1.139491,
+        -0.059142
+      ]
+    },
+    "ap_humerus": {
+      "R_HumeralHead_Superior": [
+        -0.16592,
+        1.447377,
+        -0.045
+      ],
+      "R_HumeralHead_Center": [
+        -0.166,
+        1.426,
+        -0.045
+      ],
+      "R_GreaterTubercle": [
+        -0.202102,
+        1.428942,
+        -0.043
+      ],
+      "R_LesserTubercle": [
+        -0.185577,
+        1.419618,
+        -0.021
+      ],
+      "R_Humerus_Midshaft": [
+        -0.204438,
+        1.280664,
+        -0.045
+      ],
+      "R_MedialEpicondyle": [
+        -0.203447,
+        1.133776,
+        -0.045
+      ],
+      "R_LateralEpicondyle": [
+        -0.258418,
+        1.144462,
+        -0.045
+      ],
+      "R_ElbowJoint_Distal": [
+        -0.234204,
+        1.12753,
+        -0.045
+      ],
+      "R_Acromion": [
+        -0.182,
+        1.472,
+        -0.051
+      ],
+      "R_Glenoid_Center": [
+        -0.142,
+        1.424,
+        -0.047
+      ],
+      "R_Olecranon": [
+        -0.21899,
+        1.14291,
+        -0.063
+      ]
+    },
+    "lat_humerus_internal": {
+      "R_HumeralHead_Superior": [
+        -0.161993,
+        1.446614,
+        -0.041
+      ],
+      "R_HumeralHead_Center": [
+        -0.166,
+        1.426,
+        -0.045
+      ],
+      "R_GreaterTubercle": [
+        -0.1648,
+        1.421692,
+        -0.009
+      ],
+      "R_LesserTubercle": [
+        -0.144349,
+        1.411604,
+        -0.027
+      ],
+      "R_Humerus_Midshaft": [
+        -0.194621,
+        1.278756,
+        -0.035
+      ],
+      "R_MedialEpicondyle": [
+        -0.222098,
+        1.137401,
+        -0.064
+      ],
+      "R_LateralEpicondyle": [
+        -0.222098,
+        1.137402,
+        -0.008
+      ],
+      "R_ElbowJoint_Distal": [
+        -0.224388,
+        1.125622,
+        -0.035
+      ],
+      "R_Acromion": [
+        -0.182,
+        1.472,
+        -0.051
+      ],
+      "R_Glenoid_Center": [
+        -0.142,
+        1.424,
+        -0.047
+      ],
+      "R_Olecranon": [
+        -0.238622,
+        1.146726,
+        -0.047
+      ]
+    }
+  }
+}

@@ -297,7 +297,7 @@ export class SimHUD {
               <span class="tag-clinical" id="hubProgressSummary">0/${TOTAL_STUDIES} estudios</span>
             </div>
             <h1 id="serviceHubTitle">${icon('hospital', 'ui-ico ui-ico-lg')} Servicio de Imagenología Hospitalaria</h1>
-            <p class="sub">Atiende pacientes por orden de llegada o ingresa directamente a Mundo TC o Mundo RM 3.0T.</p>
+            <p class="sub">Atiende pacientes por orden de llegada o ingresa directamente a Mundo TC, Mundo RM 3.0T o Sala Rayos X 3D.</p>
           </div>
           <div class="service-hub-tools">
             <div class="hud-pill rank-pill" id="hubRankPill" title="Ver Bitácora Clínica (${TOTAL_STUDIES} casos)" role="button" tabindex="0"><span id="hubRank">Estudiante</span> · <span id="hubXp">0</span> XP</div>
@@ -344,6 +344,14 @@ export class SimHUD {
                   </div>
                   <span class="hub-wc-go">Entrar ${icon('arrowRight')}</span>
                 </button>
+                <a class="hub-world-card rx" id="btnHubEnterRX" href="./rx/index.html?lang=es&from=hospital">
+                  <div class="hub-wc-icon">${icon('target', 'ui-ico ui-ico-lg')}</div>
+                  <div class="hub-wc-body">
+                    <strong>Entrar a Sala Rayos X 3D</strong>
+                    <span>Húmero Derecho AP y Lateral · DRR Beer-Lambert en tiempo real</span>
+                  </div>
+                  <span class="hub-wc-go">Entrar ${icon('arrowRight')}</span>
+                </a>
               </div>
 
               <div class="hub-diff-box">

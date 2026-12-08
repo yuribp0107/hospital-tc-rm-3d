@@ -2413,6 +2413,15 @@ body.in-service-hub #touch-controls {
   transition: transform var(--ease-fast), border-color var(--ease-fast), background var(--ease-fast);
 }
 
+a.hub-world-card {
+  text-decoration: none;
+}
+
+a.hub-world-card:focus-visible {
+  outline: 2px solid var(--accent-teal);
+  outline-offset: 2px;
+}
+
 .hub-world-card:hover {
   transform: translateY(-1px);
   background: var(--surface-2);
@@ -2428,6 +2437,10 @@ body.in-service-hub #touch-controls {
 
 .hub-world-card.rm:hover {
   border-color: var(--accent-rm-border);
+}
+
+.hub-world-card.rx:hover {
+  border-color: var(--accent-teal-border);
 }
 
 .hub-wc-icon {
@@ -2452,6 +2465,12 @@ body.in-service-hub #touch-controls {
   background: var(--accent-rm-soft);
   border-color: var(--accent-rm-border);
   color: var(--accent-rm-fg);
+}
+
+.hub-world-card.rx .hub-wc-icon {
+  background: var(--accent-teal-soft);
+  border-color: var(--accent-teal-border);
+  color: var(--accent-teal-fg);
 }
 
 .hub-wc-body {
@@ -2480,6 +2499,10 @@ body.in-service-hub #touch-controls {
 
 .hub-world-card.rm .hub-wc-go {
   color: var(--accent-rm-fg);
+}
+
+.hub-world-card.rx .hub-wc-go {
+  color: var(--accent-teal-fg);
 }
 
 .hub-diff-box {

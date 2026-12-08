@@ -11,7 +11,7 @@ Simulador clínico 3D estilo **Roblox** para entrenar posicionamiento anatómico
 3. Accesos directos por URL:
    - Ala TC por caso: `?caso=1..10` o `?caso=craneo|torax|abdomen|cervical|senos|rodilla|pediatrico|angio_aorta|urotac|bariatrico`
    - Modo de guardia TC: `?modo=free|residente|urgencia` (ej. `?caso=torax&modo=residente`)
-   - Entrar directo a un ala: `?ala=tc` o `?ala=rm`
+   - Entrar directo a un ala: `?ala=tc`, `?ala=rm` o `?ala=rx` (`./rx/index.html?lang=es&from=hospital`)
 
 > No abras `index.html` con doble clic (`file://`), porque los navegadores bloquean los módulos ES sin un servidor HTTP o GitHub Pages.
 
@@ -22,7 +22,7 @@ Simulador clínico 3D estilo **Roblox** para entrenar posicionamiento anatómico
 Al iniciar, el simulador abre el **Sistema de Información Radiológica (RIS)** sobre la escena 3D orbital unificando **43 estudios reales** (`10 TC + 14 PosiCoil 3D RM + 19 Planificador RM`):
 
 - **Cola de trabajo RIS intercalada:** alterna pacientes de TC y RM 3.0T con botón **▶ Atender Siguiente Paciente** y filtros por modalidad (**Todos**, **Pendientes**, **TC**, **RM 3.0T**, **PosiCoil RM**, **Planificador RM**).
-- **Acceso libre por mundo:** entra directamente a **Mundo TC** o **Mundo RM 3.0T**, o vuelve en cualquier momento con **`🏥 Servicio`** desde el HUD superior.
+- **Acceso libre por mundo:** entra directamente a **Mundo TC**, **Mundo RM 3.0T** o **Sala Rayos X 3D**, o vuelve en cualquier momento con **`🏥 Servicio`** (o **`← Hospital`** desde Rayos X) desde el HUD superior.
 - **Bitácora Clínica (43 casos) y Plugins UI:** seguimiento unificado por track (`TC`, `RM PosiCoil`, `RM Planificador`), rangos por XP, rachas de guardia, minimapa 2D con waypoint dinámico, coach clínico y exportación de reporte `.json`.
 
 ---
@@ -48,6 +48,15 @@ Camina por el corredor Este siguiendo las guías o entra desde el **RIS Hub** / 
 - **Zona III — Planificador Triplanar RM 3.0T nativo (`E` en consola RM o paso `🧠 2. Planificador RM 3.0T`):**
   - **19 casos clínicos distribuidos en 13 anatomías reales:** Encéfalo (7 protocolos: AC-PC, Hipocampos, Línea Media, Silla Turca/Hipófisis, CAI, ACV Hiperagudo y Órbitas), Rodilla (LCA), Columna Cervical, Hombro (Supraespinoso), Abdomen/Pelvis, Cardio-RM (4 Cámaras), Muñeca/Carpo, Columna Lumbar, Cadera Bilateral, Abdomen Superior/Hígado (MRCP), Tobillo/Retropié, Próstata (PI-RADS v2.1) y Mama Bilateral.
   - Vistas **Sagital**, **Coronal** y **Axial** con localizadores reales de 21 cortes (scroll de cortes y ajuste Window/Level), bloque triplanar sincronizado en 3D con rotación angular, referencias guía anatómicas, control de `FOV Frec / FOV Fase` (detección de aliasing), grosor, gap y comparativa `ADQUIRIDO` vs `IDEAL` (`T1 SE`, `T2 TSE`, `FLAIR`, `STIR`) sobre atlas reales de resultado.
+
+---
+
+## Sala de Rayos X 3D (`rx/` / `?ala=rx`)
+
+Accede desde la tarjeta **Entrar a Sala Rayos X 3D** en el **RIS Hub** o directamente vía `?ala=rx` (`./rx/index.html?lang=es&from=hospital`):
+
+- **Posicionamiento 3D de Húmero Derecho (AP y Lateral):** ajuste anatómico del paciente, rotación humeral, colimación y centrado del tubo/receptor sobre escena 3D (`rx/assets/patient_rig.glb`, `rx/assets/room_bucky_tube.glb`, `rx/assets/landmarks_manifest.json`).
+- **Adquisición DRR Beer-Lambert en tiempo real:** disparo radiográfico sobre `WebGL2 float16`, ajuste Window/Level (`WW/WL`), evaluación geométrica y retorno directo al RIS Hub con **`← Hospital`**.
 
 ---
 
