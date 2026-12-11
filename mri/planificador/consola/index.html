@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" href="data:,">
+  <title>Consola RM Sintética — Simulador Físico Multiplanar</title>
+  <link rel="stylesheet" href="./consola.css">
+</head>
+<body>
+  <div class="console-shell">
+    <!-- BARRA SUPERIOR -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <div class="brand-mark">RM</div>
+          <span>Consola RM Sintética</span>
+        </div>
+
+        <div class="menu-wrap">
+          <button type="button" class="top-btn" data-menu-btn="patientMenu">Paciente ▾</button>
+          <div id="patientMenu" class="dropdown-menu hidden">
+            <div class="dropdown-info">
+              <strong>Fantoma Cerebral Digital 3D (LPS)</strong><br>
+              Grilla isotrópica: <span id="patientGridInfo">1,2 × 1,2 × 1,2 mm</span><br>
+              Tejidos: LCR, SG, SB, núcleos profundos, grasa, médula ósea, hueso cortical, músculo, vítreo, cristalino y sangre.
+            </div>
+          </div>
+        </div>
+
+        <div class="b0-switch" role="group" aria-label="Campo magnético B0">
+          <button type="button" class="b0-btn active" id="btnB0_15" data-b0="1.5">1,5 T</button>
+          <button type="button" class="b0-btn" id="btnB0_30" data-b0="3.0">3,0 T</button>
+        </div>
+
+        <div class="menu-wrap">
+          <button type="button" class="top-btn" data-menu-btn="protocolsMenu">Protocolos ▾</button>
+          <div id="protocolsMenu" class="dropdown-menu hidden">
+            <button type="button" class="dropdown-item" data-load-protocol="corsmed_demo">
+              <strong>Demo Corsmed (Capturas #4 y #5)</strong>
+              <small>Scouts + FLAIR 9000/2500/100 (19m 21s) + SE 4000/8 PDw (8m 32s)</small>
+            </button>
+            <button type="button" class="dropdown-item" data-load-protocol="brain_routine">
+              <strong>Encéfalo Rutina Completo</strong>
+              <small>Scouts + T1 SE Sag + T2 TSE Ax + FLAIR Ax + T2 TSE Cor</small>
+            </button>
+          </div>
+        </div>
+
+        <div class="menu-wrap">
+          <button type="button" class="top-btn" data-menu-btn="toolsMenu">Herramientas ▾</button>
+          <div id="toolsMenu" class="dropdown-menu hidden">
+            <button type="button" class="dropdown-item" id="btnToolAutoWL">
+              <strong>Auto W/L en los 3 visores</strong>
+              <small>Restablece ventana y nivel óptimos por serie</small>
+            </button>
+            <button type="button" class="dropdown-item" id="btnToolToggleCrossRefs">
+              <strong>Líneas de referencia cruzadas: <span id="lblCrossRefsState">ON</span></strong>
+              <small>Proyección 3D entre visores activos</small>
+            </button>
+          </div>
+        </div>
+
+        <button type="button" class="top-btn" id="btnOpenHelp">Ayuda</button>
+      </div>
+
+      <div class="topbar-right">
+        <a href="../index.html" class="top-btn outline">← Planificador v3</a>
+        <button type="button" class="top-btn outline" id="btnNewExam">Nuevo examen</button>
+      </div>
+    </header>
+
+    <!-- 3 VISORES DICOM UNIVERSALES -->
+    <main class="viewports-grid">
+      <section class="vp-card active" id="vp0" data-slot="0"></section>
+      <section class="vp-card" id="vp1" data-slot="1"></section>
+      <section class="vp-card" id="vp2" data-slot="2"></section>
+    </main>
+
+    <!-- ZONA INFERIOR: EXAM CARD + INSPECTOR DE 5 PESTAÑAS -->
+    <section class="console-bottom">
+      <aside class="panel-card" id="queuePanel"></aside>
+      <section class="panel-card" id="inspectorPanel"></section>
+    </section>
+  </div>
+
+  <!-- MODAL: AÑADIR SECUENCIAS DE PULSO -->
+  <div id="catalogModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="catalogModalTitle"></div>
+
+  <!-- MODAL: AYUDA -->
+  <div id="helpModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="helpModalTitle">
+    <div class="modal-card" style="max-width: 680px;">
+      <div class="modal-head">
+        <h3 id="helpModalTitle">Guía rápida — Consola RM Sintética</h3>
+        <button type="button" class="btn-action" id="btnCloseHelp">✕</button>
+      </div>
+      <div class="catalog-detail" style="gap: 10px;">
+        <p class="catalog-desc">
+          <strong>1. Localizadores (Scouts):</strong> inicia pulsando el botón central en <em>Secuencias</em> para añadir los 3 Scouts (TRA, SAG, COR) en bSSFP (TR/TE 2,72/1,36 ms) y presiona <strong>Ejecutar todo</strong>.
+        </p>
+        <p class="catalog-desc">
+          <strong>2. Prescripción y física real:</strong> añade cualquier secuencia (FLAIR, SE, TSE, STIR, GRE, SS-FSE), haz doble clic para editarla, mueve o gira la caja amarilla directamente sobre los visores y observa cómo cambian en vivo el <strong>SNR relativo</strong>, tamaño de vóxel, tiempo de adquisición y <strong>SAR</strong>.
+        </p>
+        <p class="catalog-desc">
+          <strong>3. Visores intercambiables:</strong> arrastra cualquier serie terminada desde la cola a cualquiera de los 3 visores (o usa los botones <code>1 · 2 · 3</code>).
+        </p>
+        <p class="catalog-desc">
+          <strong>Atajos de ratón y teclado:</strong> <code>Rueda</code> / <code>↑ ↓</code> cambia de corte · <code>Clic derecho + arrastrar</code> ajusta Ventana/Nivel (W/L) · <code>Doble clic</code> edita secuencia · <code>Esc</code> cancela edición · <code>Supr</code> elimina borrador.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/ConsoleApp.js"></script>
+</body>
+</html>

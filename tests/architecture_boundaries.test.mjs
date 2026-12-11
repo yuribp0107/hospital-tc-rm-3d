@@ -263,8 +263,8 @@ test('7) package.json and src/ do NOT exist; mri/posicoil/index.html, mri/planif
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'rm', 'index.html')), true, 'rm/index.html must exist');
 });
 
-test('8) Every ES module import across hub/, shared/, tc/, and rm/ resolves to an existing file on disk', () => {
-  const dirs = ['hub', 'shared', 'tc', 'rm'];
+test('8) Every ES module import across hub/, shared/, tc/, rm/, and mri/planificador/consola/src resolves to an existing file on disk', () => {
+  const dirs = ['hub', 'shared', 'tc', 'rm', 'mri/planificador/consola/src'];
   const allFiles = dirs.flatMap((d) => walkJsFiles(path.join(REPO_ROOT, d)));
   assert.ok(allFiles.length >= 40);
 
