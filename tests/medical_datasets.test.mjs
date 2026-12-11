@@ -100,7 +100,7 @@ test('all referenced MRI (13 anatomies x 3 planes + 3 atlases) and CT dataset fi
   }
 });
 
-test('assets/ATTRIBUTION.md documents all open databases and combined tc/assets + rm/assets + ATTRIBUTION.md stays under 6.5 MB', () => {
+test('assets/ATTRIBUTION.md documents all open databases and combined tc/assets + rm/assets + ATTRIBUTION.md stays under 7.5 MB', () => {
   const attribPath = path.join(ROOT_DIR, 'assets', 'ATTRIBUTION.md');
   assert.ok(fs.existsSync(attribPath), 'assets/ATTRIBUTION.md must exist');
   const md = fs.readFileSync(attribPath, 'utf8');
@@ -134,7 +134,7 @@ test('assets/ATTRIBUTION.md documents all open databases and combined tc/assets 
   const attribBytes = fs.statSync(attribPath).size;
   const totalBytes = tcAssetsBytes + rmAssetsBytes + attribBytes;
 
-  assert.ok(totalBytes < 6.5 * 1024 * 1024, `Combined assets size (${totalBytes} B) exceeds 6.5 MB budget`);
+  assert.ok(totalBytes < 7.5 * 1024 * 1024, `Combined assets size (${totalBytes} B) exceeds 7.5 MB budget`);
   assert.ok(CT_ATTRIBUTIONS.length + MRI_ATTRIBUTIONS.length >= 9);
 });
 

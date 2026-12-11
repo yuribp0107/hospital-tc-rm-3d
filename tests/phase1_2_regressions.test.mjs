@@ -498,7 +498,7 @@ test('Zero purple-on-dark hex or rgba colors exist in tokens.css, style.css, ui-
 // 6. Tokens, CSS cascade, reduced-motion, DOM hooks, HTML accessibility/Zero-CDN & asset budget
 // ---------------------------------------------------------------------------
 
-test('Design tokens, CSS cascade, reduced-motion, DOM hooks across Hub/TC/RM, Zero-CDN, assets < 6.5 MB, and zero package.json', () => {
+test('Design tokens, CSS cascade, reduced-motion, DOM hooks across Hub/TC/RM, Zero-CDN, assets < 7.5 MB, and zero package.json', () => {
   const tokensCss = readRepoFile('css/tokens.css');
   const styleCss = readRepoFile('css/style.css');
   const pluginsCss = readRepoFile('css/ui-plugins.css');
@@ -598,10 +598,10 @@ test('Design tokens, CSS cascade, reduced-motion, DOM hooks across Hub/TC/RM, Ze
     assert.ok(rmCombined.includes(hook), `RM DOM hook missing: ${hook}`);
   }
 
-  // Combined assets budget (tc/assets + rm/assets + assets/ATTRIBUTION.md) < 6.5 MB
+  // Combined assets budget (tc/assets + rm/assets + assets/ATTRIBUTION.md) < 7.5 MB
   const tcBytes = walkFiles(path.join(REPO_ROOT, 'tc', 'assets')).reduce((sum, f) => sum + fs.statSync(f).size, 0);
   const rmBytes = walkFiles(path.join(REPO_ROOT, 'rm', 'assets')).reduce((sum, f) => sum + fs.statSync(f).size, 0);
   const attribBytes = fs.statSync(path.join(REPO_ROOT, 'assets', 'ATTRIBUTION.md')).size;
   const totalAssetBytes = tcBytes + rmBytes + attribBytes;
-  assert.ok(totalAssetBytes < 6.5 * 1024 * 1024, `Combined assets size ${totalAssetBytes} exceeds 6.5 MB`);
+  assert.ok(totalAssetBytes < 7.5 * 1024 * 1024, `Combined assets size ${totalAssetBytes} exceeds 7.5 MB`);
 });

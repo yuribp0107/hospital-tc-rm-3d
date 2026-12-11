@@ -10,6 +10,13 @@ import {
   getMRIDatasetInfo,
   getPosiCoilReferenceInfo,
 } from './MRIDatasets.js';
+import {
+  preloadBrainVolumes,
+  getLoadedBrainVolume,
+  hasLoadedBrainVolume,
+  getCachedBrainLocalizerCanvas,
+  renderBrainObliquePixels,
+} from './MRIBrainVolumes.js';
 
 export const LOCALIZER_SLICE_COUNT = 21;
 export const LOCALIZER_SLICE_CENTER = 11;
@@ -80,6 +87,11 @@ function notifyMRIListeners(kind, detail, anatKey) {
   }
 }
 
+function _onBrainVolumeLoaded(volKey) {
+  notifyMRIListeners('localizer', `brain_vol_${volKey}`, 'brain');
+  notifyMRIListeners('atlas', `brain_vol_${volKey}`, 'brain');
+}
+
 export function preloadMRIDatasetForAnatomy(anatomy = 'brain', onLoad) {
   if (typeof Image === 'undefined') return;
   if (typeof onLoad === 'function') {
@@ -124,6 +136,10 @@ export function preloadMRIDatasetForAnatomy(anatomy = 'brain', onLoad) {
       _preloadedAtlases.delete(atlasKey);
     };
     atlasImg.src = atlasSrc;
+  }
+
+  if (anatKey === 'brain') {
+    preloadBrainVolumes(_onBrainVolumeLoaded);
   }
 }
 
@@ -1271,6 +1287,9 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
   if ('filter' in ctx) ctx.filter = wl.cssFilter;
   const custom = CUSTOM_PLANE_IMAGES[planeKey];
   const anatKey = planCase?.anatomy || 'brain';
+  const brainMprCanvas = anatKey === 'brain' && hasLoadedBrainVolume('t1')
+    ? getCachedBrainLocalizerCanvas(planeKey, sliceIdx, posMm, 220)
+    : null;
   const builtinSheet = BUILTIN_ANATOMY_SHEETS[anatKey]?.[planeKey] || null;
   const builtinReady = Boolean(
     builtinSheet &&
@@ -1292,6 +1311,9 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
     const dy = padTop + (availH - dh) * 0.5;
     ctx.globalAlpha = 0.94;
     ctx.drawImage(custom, dx, dy, dw, dh);
+  } else if (brainMprCanvas) {
+    ctx.globalAlpha = 0.98;
+    ctx.drawImage(brainMprCanvas, 0, 0, W, H);
   } else if (builtinReady) {
     const padX = 10;
     const padTop = 19;
@@ -1475,7 +1497,7 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
   const imaW = ctx.measureText(imaText).width + 8;
   ctx.fillStyle = 'rgba(4, 7, 18, 0.76)';
   ctx.fillRect(4, 21, imaW, 14);
-  ctx.fillStyle = custom ? '#a78bfa' : builtinReady ? '#67e8f9' : '#94a3b8';
+  ctx.fillStyle = custom ? '#a78bfa' : (brainMprCanvas || builtinReady) ? '#67e8f9' : '#94a3b8';
   ctx.fillText(imaText, 8, 31);
 
   if (opts?.dragBadge) {
@@ -1731,14 +1753,16 @@ export function renderMRIResultSlice(canvas, planCase, state, evalRes, isIdeal =
   ctx.fillStyle = '#03060f';
   ctx.fillRect(0, 0, W, H);
 
-  const shiftX = isIdeal ? 0 : (((state?.centerX ?? planCase.targetCenter.x) - planCase.targetCenter.x) * 60);
-  const shiftY = isIdeal ? 0 : (((state?.centerY ?? planCase.targetCenter.y) - planCase.targetCenter.y) * 60);
-  const angDeltaSag = isIdeal ? 0 : ((state?.sagAngleDeg ?? planCase.targetSagAngleDeg) - planCase.targetSagAngleDeg);
-  const angDeltaCor = isIdeal ? 0 : ((state?.corAngleDeg ?? planCase.targetCorAngleDeg) - planCase.targetCorAngleDeg);
-  const tiltDeg = Math.max(-18, Math.min(18, (angDeltaSag + angDeltaCor) * 0.35));
-  const fovScale = isIdeal
-    ? 1.0
-    : Math.max(0.78, Math.min(1.26, (planCase.fovXMm || 210) / Math.max(120, state?.fovXMm || planCase.fovXMm || 210)));
+  const anatKey = planCase?.anatomy || 'brain';
+  const t1Vol = anatKey === 'brain' ? getLoadedBrainVolume('t1') : null;
+  const t2Vol = anatKey === 'brain' ? getLoadedBrainVolume('t2') : null;
+  const seqUpper = String(seq || 'T2 TSE').toUpperCase();
+  const hasRequiredVolumes = seqUpper.includes('T1')
+    ? Boolean(t1Vol)
+    : (seqUpper.includes('FLAIR') || seqUpper.includes('STIR'))
+      ? Boolean(t1Vol && t2Vol)
+      : Boolean(t2Vol);
+  const useBrainMPR = Boolean(anatKey === 'brain' && hasRequiredVolumes && typeof document !== 'undefined');
 
   const rect = getMRIResultFrameRect(planCase?.id, seq);
   const atlasImg = BUILTIN_RESULT_ATLASES[rect.atlasKey] || null;
@@ -1753,74 +1777,137 @@ export function renderMRIResultSlice(canvas, planCase, state, evalRes, isIdeal =
   ctx.rect(6, 18, W - 12, H - 32);
   ctx.clip();
 
-  ctx.translate(cx - shiftX, cy + 2 - shiftY);
-  if (tiltDeg !== 0) ctx.rotate((tiltDeg * Math.PI) / 180);
-  if (fovScale !== 1.0) ctx.scale(fovScale, fovScale);
+  if (useBrainMPR) {
+    const planeMode = isIdeal ? (planCase.planeMode || 'AXIAL') : (state?.planeMode || planCase.planeMode || 'AXIAL');
+    const sagAngleDeg = isIdeal ? (planCase.targetSagAngleDeg || 0) : (state?.sagAngleDeg ?? planCase.targetSagAngleDeg ?? 0);
+    const corAngleDeg = isIdeal ? (planCase.targetCorAngleDeg || 0) : (state?.corAngleDeg ?? planCase.targetCorAngleDeg ?? 0);
+    const axAngleDeg = isIdeal ? (planCase.targetAxAngleDeg || 0) : (state?.axAngleDeg ?? planCase.targetAxAngleDeg ?? 0);
+    const centerNorm = isIdeal
+      ? (planCase.targetCenter || { x: 0.5, y: 0.5, z: 0.5 })
+      : {
+          x: state?.centerX ?? planCase.targetCenter?.x ?? 0.5,
+          y: state?.centerY ?? planCase.targetCenter?.y ?? 0.5,
+          z: state?.centerZ ?? planCase.targetCenter?.z ?? 0.5,
+        };
+    const phaseAxis = isIdeal
+      ? (planCase.recommendedPhaseAxis || (planeMode === 'SAGITTAL' ? 'AP' : 'RL'))
+      : (state?.phaseAxis || planCase.recommendedPhaseAxis || 'RL');
+    const fovFreq = Math.max(120, Number(isIdeal ? (planCase.fovXMm || 220) : (state?.fovXMm || planCase.fovXMm || 220)));
+    const fovPhase = Math.max(110, Number(isIdeal ? (planCase.fovYMm || 200) : (state?.fovYMm || planCase.fovYMm || 200)));
+    const phaseAlongU = planeMode === 'SAGITTAL' ? (phaseAxis === 'AP') : (phaseAxis === 'RL');
+    const spanUMm = phaseAlongU ? fovPhase : fovFreq;
+    const spanVMm = phaseAlongU ? fovFreq : fovPhase;
 
-  if (useRealAtlas) {
-    const drawSide = Math.min(W - 18, H - 36);
-    const half = drawSide * 0.5;
-    ctx.drawImage(atlasImg, rect.sx, rect.sy, rect.sw, rect.sh, -half, -half, drawSide, drawSide);
+    const drawSide = Math.max(64, Math.min(W - 12, H - 32));
+    const maxSpan = Math.max(spanUMm, spanVMm, 1);
+    const drawW = Math.max(48, Math.round(drawSide * (spanUMm / maxSpan)));
+    const drawH = Math.max(48, Math.round(drawSide * (spanVMm / maxSpan)));
 
-    // Artefacto real de solapamiento (wrap-around / aliasing) copiando borde contralateral
-    if (!isIdeal && evalRes?.aliasingRisk) {
-      const stripSrc = Math.round(rect.sw * 0.14);
-      const stripDst = Math.round(drawSide * 0.14);
-      ctx.save();
-      ctx.globalAlpha = 0.58;
-      ctx.drawImage(
-        atlasImg,
-        rect.sx + rect.sw - stripSrc, rect.sy, stripSrc, rect.sh,
-        -half, -half, stripDst, drawSide
-      );
-      ctx.drawImage(
-        atlasImg,
-        rect.sx, rect.sy, stripSrc, rect.sh,
-        half - stripDst, -half, stripDst, drawSide
-      );
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.24)';
-      ctx.fillRect(-half, -half, stripDst, drawSide);
-      ctx.fillRect(half - stripDst, -half, stripDst, drawSide);
-      ctx.restore();
-    }
+    const pixels = renderBrainObliquePixels({
+      t1Vol,
+      t2Vol,
+      planeMode,
+      sagAngleDeg,
+      corAngleDeg,
+      axAngleDeg,
+      centerNorm,
+      spanUMm,
+      spanVMm,
+      phaseAlongU,
+      sequenceType: seq,
+      enableWrap: !isIdeal,
+      sliceOffsetMm: 0,
+      width: drawW,
+      height: drawH,
+    });
+
+    const off = document.createElement('canvas');
+    off.width = drawW;
+    off.height = drawH;
+    const octx = off.getContext('2d');
+    const imgData = octx.createImageData(drawW, drawH);
+    imgData.data.set(pixels);
+    octx.putImageData(imgData, 0, 0);
+    ctx.drawImage(off, cx - drawW * 0.5, cy + 2 - drawH * 0.5, drawW, drawH);
   } else {
-    // Tabla ósea cortical oscura en RM (fallback procedural)
-    ctx.fillStyle = isT1 ? '#64748b' : '#334155';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, W * 0.34, H * 0.39, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const shiftX = isIdeal ? 0 : (((state?.centerX ?? planCase.targetCenter.x) - planCase.targetCenter.x) * 60);
+    const shiftY = isIdeal ? 0 : (((state?.centerY ?? planCase.targetCenter.y) - planCase.targetCenter.y) * 60);
+    const angDeltaSag = isIdeal ? 0 : ((state?.sagAngleDeg ?? planCase.targetSagAngleDeg) - planCase.targetSagAngleDeg);
+    const angDeltaCor = isIdeal ? 0 : ((state?.corAngleDeg ?? planCase.targetCorAngleDeg) - planCase.targetCorAngleDeg);
+    const tiltDeg = Math.max(-18, Math.min(18, (angDeltaSag + angDeltaCor) * 0.35));
+    const fovScale = isIdeal
+      ? 1.0
+      : Math.max(0.78, Math.min(1.26, (planCase.fovXMm || 210) / Math.max(120, state?.fovXMm || planCase.fovXMm || 210)));
 
-    // Sustancia blanca / gris según ponderación
-    ctx.fillStyle = isT1 ? '#94a3b8' : '#64748b';
-    ctx.beginPath();
-    ctx.ellipse(0, 2, W * 0.30, H * 0.35, 0, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.translate(cx - shiftX, cy + 2 - shiftY);
+    if (tiltDeg !== 0) ctx.rotate((tiltDeg * Math.PI) / 180);
+    if (fovScale !== 1.0) ctx.scale(fovScale, fovScale);
 
-    ctx.fillStyle = isT1 ? '#cbd5e1' : '#475569';
-    ctx.beginPath();
-    ctx.ellipse(0, 2, W * 0.22, H * 0.26, 0, 0, Math.PI * 2);
-    ctx.fill();
+    if (useRealAtlas) {
+      const drawSide = Math.min(W - 18, H - 36);
+      const half = drawSide * 0.5;
+      ctx.drawImage(atlasImg, rect.sx, rect.sy, rect.sw, rect.sh, -half, -half, drawSide, drawSide);
 
-    // LCR ventricular (brillante en T2/STIR, hipointenso en T1/FLAIR)
-    ctx.fillStyle = (isT1 || isFLAIR) ? '#090f1d' : '#f1f5f9';
-    ctx.beginPath();
-    ctx.ellipse(-10, -10, 6, 17, 0.35, 0, Math.PI * 2);
-    ctx.ellipse(10, -10, 6, 17, -0.35, 0, Math.PI * 2);
-    ctx.ellipse(-10, 18, 5, 13, -0.35, 0, Math.PI * 2);
-    ctx.ellipse(10, 18, 5, 13, 0.35, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (isFLAIR || seq === 'STIR') {
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
+      // Artefacto real de solapamiento (wrap-around / aliasing) copiando borde contralateral
+      if (!isIdeal && evalRes?.aliasingRisk) {
+        const stripSrc = Math.round(rect.sw * 0.14);
+        const stripDst = Math.round(drawSide * 0.14);
+        ctx.save();
+        ctx.globalAlpha = 0.58;
+        ctx.drawImage(
+          atlasImg,
+          rect.sx + rect.sw - stripSrc, rect.sy, stripSrc, rect.sh,
+          -half, -half, stripDst, drawSide
+        );
+        ctx.drawImage(
+          atlasImg,
+          rect.sx, rect.sy, stripSrc, rect.sh,
+          half - stripDst, -half, stripDst, drawSide
+        );
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.24)';
+        ctx.fillRect(-half, -half, stripDst, drawSide);
+        ctx.fillRect(half - stripDst, -half, stripDst, drawSide);
+        ctx.restore();
+      }
+    } else {
+      // Tabla ósea cortical oscura en RM (fallback procedural)
+      ctx.fillStyle = isT1 ? '#64748b' : '#334155';
       ctx.beginPath();
-      ctx.arc(-22, -6, 9, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, W * 0.34, H * 0.39, 0, 0, Math.PI * 2);
       ctx.fill();
-    }
 
-    if (!isIdeal && evalRes?.aliasingRisk) {
-      ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
-      ctx.fillRect(-W * 0.35, -H * 0.22, 16, H * 0.44);
-      ctx.fillRect(W * 0.35 - 16, -H * 0.22, 16, H * 0.44);
+      // Sustancia blanca / gris según ponderación
+      ctx.fillStyle = isT1 ? '#94a3b8' : '#64748b';
+      ctx.beginPath();
+      ctx.ellipse(0, 2, W * 0.30, H * 0.35, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = isT1 ? '#cbd5e1' : '#475569';
+      ctx.beginPath();
+      ctx.ellipse(0, 2, W * 0.22, H * 0.26, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // LCR ventricular (brillante en T2/STIR, hipointenso en T1/FLAIR)
+      ctx.fillStyle = (isT1 || isFLAIR) ? '#090f1d' : '#f1f5f9';
+      ctx.beginPath();
+      ctx.ellipse(-10, -10, 6, 17, 0.35, 0, Math.PI * 2);
+      ctx.ellipse(10, -10, 6, 17, -0.35, 0, Math.PI * 2);
+      ctx.ellipse(-10, 18, 5, 13, -0.35, 0, Math.PI * 2);
+      ctx.ellipse(10, 18, 5, 13, 0.35, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (isFLAIR || seq === 'STIR') {
+        ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
+        ctx.beginPath();
+        ctx.arc(-22, -6, 9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (!isIdeal && evalRes?.aliasingRisk) {
+        ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
+        ctx.fillRect(-W * 0.35, -H * 0.22, 16, H * 0.44);
+        ctx.fillRect(W * 0.35 - 16, -H * 0.22, 16, H * 0.44);
+      }
     }
   }
   ctx.restore();
@@ -1837,7 +1924,7 @@ export function renderMRIResultSlice(canvas, planCase, state, evalRes, isIdeal =
     ctx.textAlign = 'left';
   }
 
-  if (useRealAtlas) {
+  if (useBrainMPR || useRealAtlas) {
     const dsInfo = getMRIDatasetInfo(planCase, seq);
     ctx.fillStyle = 'rgba(103, 232, 249, 0.8)';
     ctx.font = 'bold 8.5px monospace';

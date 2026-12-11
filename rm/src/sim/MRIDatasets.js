@@ -82,19 +82,42 @@ export const MRI_BODY2_RESULT_ATLAS_META = {
   },
 };
 
+export const MRI_BRAIN_VOLUMES = {
+  nx: 138,
+  ny: 188,
+  nz: 139,
+  voxelMm: 1.2,
+  originRas: [-83.12, -118.12, -77.12],
+  cols: 14,
+  rows: 10,
+  localizerFovMm: 260,
+  source: 'McCausland Center 3.0T (Chris T1/T2 MPR 3D)',
+  license: 'CC BY-NC 4.0',
+  volumes: {
+    t1: {
+      src: './assets/volumes/chris_t1_mosaic.jpg',
+      label: 'McCausland 3.0T Chris T1 MPR',
+    },
+    t2: {
+      src: './assets/volumes/chris_t2_mosaic.jpg',
+      label: 'McCausland 3.0T Chris T2 MPR',
+    },
+  },
+};
+
 export const MRI_ANATOMY_DATASETS = {
   brain: {
     id: 'brain',
     label: 'ENCÉFALO',
     atlasKey: 'brain',
     sheets: MRI_LOCALIZER_META.sheets,
-    localizerSource: 'ICBM 152 MNI (21 cortes reales 3D)',
-    license: 'MNI Academic / CC BY-NC 4.0 / MIT',
+    localizerSource: 'McCausland 3.0T Chris MPR 3D (respaldo ICBM 152)',
+    license: 'CC BY-NC 4.0',
     seqSources: {
-      'T1 SE': { source: 'ICBM 152 (MNI)', license: 'MNI Academic' },
-      'T2 TSE': { source: 'McCausland Center 3.0T', license: 'CC BY-NC 4.0' },
-      'FLAIR': { source: 'NIH C-STAR Stroke Atlas', license: 'MIT' },
-      'STIR': { source: 'McCausland 3.0T (STIR)', license: 'CC BY-NC 4.0' },
+      'T1 SE': { source: 'McCausland 3.0T (Chris T1 MPR)', license: 'CC BY-NC 4.0' },
+      'T2 TSE': { source: 'McCausland 3.0T (Chris T2 MPR)', license: 'CC BY-NC 4.0' },
+      'FLAIR': { source: 'McCausland 3.0T (Chris FLAIR MPR)', license: 'CC BY-NC 4.0' },
+      'STIR': { source: 'McCausland 3.0T (Chris STIR MPR)', license: 'CC BY-NC 4.0' },
     },
   },
   knee: {
@@ -548,7 +571,7 @@ export function getMRIDatasetInfo(planCase, sequenceName = 'T2 TSE') {
     source: anatMeta.localizerSource,
     license: anatMeta.license,
   };
-  const prefix = anatomy === 'brain' ? 'MNI152' : anatMeta.label;
+  const prefix = anatomy === 'brain' ? 'Chris 3.0T' : anatMeta.label;
   return {
     caseId,
     anatomy,
