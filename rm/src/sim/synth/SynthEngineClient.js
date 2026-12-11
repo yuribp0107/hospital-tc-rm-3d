@@ -1,10 +1,12 @@
-// SynthEngineClient.js — Promise wrapper over synth.worker.js with automatic chunked main-thread fallback
-import { buildBrainPhantom } from './MRIBrainPhantom.js';
+// SynthEngineClient.js — Promise wrapper over synth.worker.js with real Chris 3.0T phantom & main-thread fallback
+import { buildBrainPhantom, loadBrainPhantomFromUrl } from './MRIBrainPhantom.js';
 import { MRI_TISSUE_TABLE } from './MRITissueTable.js';
 import { getSlicePlanes } from './MRIGeometry.js';
 import { buildSignalLUT } from './MRISignalEngine.js';
 import { computeTelemetry } from './MRITelemetry.js';
 import { createRng, synthesizeSlice, computeAutoWindow } from './MRIKSpaceReconstructor.js';
+
+const DEFAULT_REAL_PHANTOM_URL = new URL('../../../assets/phantoms/chris_brain_labels.bin.gz', import.meta.url).href;
 
 export class SynthEngineClient {
   constructor({ forceFallback = false } = {}) {
@@ -26,7 +28,7 @@ export class SynthEngineClient {
     return Boolean(this._worker);
   }
 
-  init({ voxelMm = 1.2, seed = 1337, onProgress } = {}) {
+  init({ mode = 'real', phantomUrl = DEFAULT_REAL_PHANTOM_URL, voxelMm = 1.2, seed = 1337, onProgress } = {}) {
     if (this._initPromise) return this._initPromise;
 
     this._initPromise = new Promise((resolve, reject) => {
@@ -44,9 +46,15 @@ export class SynthEngineClient {
               onProgress?.(msg.progress);
             } else if (msg.type === 'ready') {
               this._ready = true;
-              resolve({ dims: msg.dims, voxelMm: msg.voxelMm, bakeMs: msg.bakeMs, worker: true });
+              resolve({
+                dims: msg.dims,
+                voxelMm: msg.voxelMm,
+                source: msg.source || 'procedural',
+                bakeMs: msg.bakeMs,
+                worker: true,
+              });
             } else if (msg.type === 'init_error') {
-              this._fallbackToMainThread({ voxelMm, seed, onProgress }).then(resolve, reject);
+              this._fallbackToMainThread({ mode, phantomUrl, voxelMm, seed, onProgress }).then(resolve, reject);
             } else if (msg.type === 'progress') {
               const job = this._pendingJobs.get(msg.jobId);
               job?.onProgress?.(msg.slice, msg.total);
@@ -76,31 +84,48 @@ export class SynthEngineClient {
             if (!this._ready) {
               this._worker?.terminate?.();
               this._worker = null;
-              this._fallbackToMainThread({ voxelMm, seed, onProgress }).then(resolve, reject);
+              this._fallbackToMainThread({ mode, phantomUrl, voxelMm, seed, onProgress }).then(resolve, reject);
             }
           };
 
-          worker.postMessage({ type: 'init', voxelMm, seed });
+          worker.postMessage({ type: 'init', mode, phantomUrl, voxelMm, seed });
           return;
         } catch (_) {
           this._worker = null;
         }
       }
 
-      this._fallbackToMainThread({ voxelMm, seed, onProgress }).then(resolve, reject);
+      this._fallbackToMainThread({ mode, phantomUrl, voxelMm, seed, onProgress }).then(resolve, reject);
     });
 
     return this._initPromise;
   }
 
-  async _fallbackToMainThread({ voxelMm, seed, onProgress }) {
+  async reinit(options = {}) {
+    this.dispose();
+    return this.init(options);
+  }
+
+  async _fallbackToMainThread({ mode, phantomUrl, voxelMm, seed, onProgress }) {
     const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    this._fallbackPhantom = buildBrainPhantom({ voxelMm, seed, onProgress });
+    this._fallbackPhantom = null;
+    if (mode !== 'procedural' && phantomUrl) {
+      try {
+        this._fallbackPhantom = await loadBrainPhantomFromUrl(phantomUrl, { onProgress });
+      } catch (_) {
+        this._fallbackPhantom = null;
+      }
+    }
+    if (!this._fallbackPhantom) {
+      this._fallbackPhantom = buildBrainPhantom({ voxelMm, seed, onProgress });
+      this._fallbackPhantom.source = 'procedural';
+    }
     const bakeMs = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0);
     this._ready = true;
     return {
       dims: this._fallbackPhantom.dims,
       voxelMm: this._fallbackPhantom.voxelMm,
+      source: this._fallbackPhantom.source || 'procedural',
       bakeMs,
       worker: false,
     };
@@ -127,7 +152,6 @@ export class SynthEngineClient {
       });
     }
 
-    // Main-thread chunked synthesis fallback (yields between slices)
     const phantom = this._fallbackPhantom;
     const lut = buildSignalLUT(protocol, b0, MRI_TISSUE_TABLE);
     const telemetry = computeTelemetry(protocol, prescription, b0);

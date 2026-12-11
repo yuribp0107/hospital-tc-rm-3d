@@ -21,10 +21,18 @@
           <button type="button" class="top-btn" data-menu-btn="patientMenu">Paciente ▾</button>
           <div id="patientMenu" class="dropdown-menu hidden">
             <div class="dropdown-info">
-              <strong>Fantoma Cerebral Digital 3D (LPS)</strong><br>
-              Grilla isotrópica: <span id="patientGridInfo">1,2 × 1,2 × 1,2 mm</span><br>
-              Tejidos: LCR, SG, SB, núcleos profundos, grasa, médula ósea, hueso cortical, músculo, vítreo, cristalino y sangre.
+              <strong id="patientPhantomTitle">Fantoma Cerebral Real (Chris 3.0T)</strong><br>
+              Grilla isotrópica: <span id="patientGridInfo">1,15 × 1,15 × 1,15 mm</span><br>
+              Tejidos: LCR, SG, SB, grasa, músculo, piel, hueso cortical y vítreo.
             </div>
+            <button type="button" class="dropdown-item" data-phantom-mode="real">
+              <strong>🧠 Cerebro Real 3.0T (Chris T1+T2)</strong>
+              <small>Anatomía real segmentada (NiiVue / McCausland Center)</small>
+            </button>
+            <button type="button" class="dropdown-item" data-phantom-mode="procedural">
+              <strong>📐 Fantoma Procedural 3D</strong>
+              <small>Modelo analítico sintético (incluye cuello y columna cervical)</small>
+            </button>
           </div>
         </div>
 

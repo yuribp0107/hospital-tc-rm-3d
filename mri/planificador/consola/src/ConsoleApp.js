@@ -37,17 +37,39 @@ export class ConsoleApp {
     this._bindTopbarAndShortcuts();
     this.renderAll();
 
-    // Initialize 3D digital brain phantom in background Web Worker
-    this.engine
-      .init({
-        voxelMm: 1.2,
-        seed: 1337,
-        onProgress: (p) => this.store.setPhantomProgress(p),
-      })
+    // Initialize 3D brain phantom (real Chris 3.0T .bin.gz with procedural fallback)
+    this._initPhantom('real');
+  }
+
+  _initPhantom(mode = 'real') {
+    this.store.state.phantomReady = false;
+    this.store.setPhantomProgress(0);
+    const runner = this.engine.isReady
+      ? this.engine.reinit({
+          mode,
+          voxelMm: 1.2,
+          seed: 1337,
+          onProgress: (p) => this.store.setPhantomProgress(p),
+        })
+      : this.engine.init({
+          mode,
+          voxelMm: 1.2,
+          seed: 1337,
+          onProgress: (p) => this.store.setPhantomProgress(p),
+        });
+
+    runner
       .then((info) => {
+        const titleEl = document.getElementById('patientPhantomTitle');
+        if (titleEl) {
+          titleEl.textContent =
+            info?.source === 'real_chris'
+              ? 'Fantoma Cerebral Real (Chris 3.0T)'
+              : 'Fantoma Cerebral Procedural 3D (LPS)';
+        }
         const gridEl = document.getElementById('patientGridInfo');
         if (gridEl && info?.voxelMm) {
-          const v = info.voxelMm.toFixed(1).replace('.', ',');
+          const v = Number(info.voxelMm).toFixed(2).replace('.', ',');
           gridEl.textContent = `${v} × ${v} × ${v} mm (${info.dims?.join('×')})`;
         }
         this.store.setPhantomReady(info?.bakeMs || 0);
@@ -86,6 +108,18 @@ export class ConsoleApp {
     });
 
     document.addEventListener('click', closeAllMenus);
+
+    // Phantom mode switcher (Real Chris 3.0T vs Procedural)
+    document.querySelectorAll('[data-phantom-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.phantomMode;
+        for (const s of this.store.state.series) {
+          if (s.status === 'done') s.stale = true;
+        }
+        this._initPhantom(mode);
+        closeAllMenus();
+      });
+    });
 
     // B0 switcher
     document.querySelectorAll('[data-b0]').forEach((btn) => {

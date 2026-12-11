@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -35,6 +36,7 @@ import {
   buildBrainPhantom,
   labelAtLps,
   countPhantomTissuesBySide,
+  parseBrainPhantomBuffer,
 } from '../rm/src/sim/synth/MRIBrainPhantom.js';
 import {
   createRng,
@@ -500,3 +502,33 @@ test('rm/src/sim/synth/** has zero DOM globals (window/document) and zero forbid
     assert.doesNotMatch(content, /(?:^|\/)(?:tc|rx|hub|src)\//, `${file} must not import outside rm/`);
   }
 });
+
+test('parseBrainPhantomBuffer loads real Chris 3.0T .bin.gz phantom and synthesizes multi-contrast MRI slices', () => {
+  const gzPath = path.join(REPO_ROOT, 'rm', 'assets', 'phantoms', 'chris_brain_labels.bin.gz');
+  assert.equal(fs.existsSync(gzPath), true, 'chris_brain_labels.bin.gz must exist');
+  const raw = zlib.gunzipSync(fs.readFileSync(gzPath));
+  const ab = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+  const phantom = parseBrainPhantomBuffer(ab);
+
+  assert.deepEqual(phantom.dims, [148, 196, 151]);
+  assert.equal(labelAtLps(phantom, -82, -108, -78), TISSUE_IDS.AIR);
+
+  const counts = new Uint32Array(16);
+  for (let i = 0; i < phantom.labels.length; i++) counts[phantom.labels[i]]++;
+  assert.ok(counts[TISSUE_IDS.CSF] > 50000);
+  assert.ok(counts[TISSUE_IDS.GM] > 150000);
+  assert.ok(counts[TISSUE_IDS.WM] > 150000);
+  assert.ok(counts[TISSUE_IDS.FAT] > 100000);
+  assert.ok(counts[TISSUE_IDS.VITREOUS] > 2000);
+
+  const res = synthesizeSeries({
+    phantom,
+    protocol: { family: 'SE', tr: 4000, te: 8, matrixRead: 128, matrixPhase: 128, noiseEnabled: false },
+    prescription: createPrescription({ plane: 'TRA', centerMm: [0, 0, 12], fovReadMm: 230, fovPhaseMm: 230, slices: 1 }),
+    b0: 1.5,
+    displayN: 128,
+  });
+  assert.equal(res.slices.length, 1);
+  assert.ok(res.autoWindow.ww > 0.2);
+});
+

@@ -573,3 +573,63 @@ export function countPhantomTissuesBySide(phantom) {
   }
   return { left, right };
 }
+
+export function parseBrainPhantomBuffer(arrayBuffer, { source = 'real_chris' } = {}) {
+  const dv = new DataView(arrayBuffer);
+  if (arrayBuffer.byteLength < 28) {
+    throw new Error('Phantom buffer too short');
+  }
+  const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
+  if (magic !== 'RMPH') {
+    throw new Error(`Invalid phantom magic: ${magic}`);
+  }
+  const nx = dv.getUint16(4, true);
+  const ny = dv.getUint16(6, true);
+  const nz = dv.getUint16(8, true);
+  const voxelMm = dv.getFloat32(12, true);
+  const ox = dv.getFloat32(16, true);
+  const oy = dv.getFloat32(20, true);
+  const oz = dv.getFloat32(24, true);
+
+  const expected = 28 + nx * ny * nz;
+  if (arrayBuffer.byteLength < expected) {
+    throw new Error(`Truncated phantom payload: ${arrayBuffer.byteLength} < ${expected}`);
+  }
+
+  const labels = new Uint8Array(arrayBuffer, 28, nx * ny * nz);
+  return {
+    labels,
+    dims: [nx, ny, nz],
+    voxelMm,
+    originLps: [ox, oy, oz],
+    bounds: {
+      minX: ox,
+      maxX: ox + nx * voxelMm,
+      minY: oy,
+      maxY: oy + ny * voxelMm,
+      minZ: oz,
+      maxZ: oz + nz * voxelMm,
+    },
+    source,
+  };
+}
+
+export async function loadBrainPhantomFromUrl(url, { onProgress } = {}) {
+  if (typeof fetch !== 'function' || typeof DecompressionStream !== 'function') {
+    throw new Error('Browser fetch/DecompressionStream unavailable');
+  }
+  onProgress?.(0.15);
+  const resp = await fetch(url);
+  if (!resp.ok) {
+    throw new Error(`Failed to fetch phantom (${resp.status})`);
+  }
+  onProgress?.(0.45);
+  const ds = new DecompressionStream('gzip');
+  const decompressedStream = resp.body.pipeThrough(ds);
+  const buf = await new Response(decompressedStream).arrayBuffer();
+  onProgress?.(0.9);
+  const phantom = parseBrainPhantomBuffer(buf, { source: 'real_chris' });
+  onProgress?.(1.0);
+  return phantom;
+}
+

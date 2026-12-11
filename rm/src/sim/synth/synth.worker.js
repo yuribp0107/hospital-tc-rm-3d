@@ -1,30 +1,42 @@
-// synth.worker.js — Module Web Worker baking 3D brain phantom and synthesizing k-space MRI series
-import { buildBrainPhantom } from './MRIBrainPhantom.js';
+// synth.worker.js — Module Web Worker loading real Chris 3.0T phantom (or baking procedural fallback) and synthesizing k-space MRI series
+import { buildBrainPhantom, loadBrainPhantomFromUrl } from './MRIBrainPhantom.js';
 import { MRI_TISSUE_TABLE } from './MRITissueTable.js';
 import { synthesizeSeries } from './MRIKSpaceReconstructor.js';
 
 let phantom = null;
 let cancelledJobId = null;
 
-self.onmessage = (evt) => {
+self.onmessage = async (evt) => {
   const msg = evt?.data;
   if (!msg || !msg.type) return;
 
   if (msg.type === 'init') {
     const t0 = performance.now();
+    const wantReal = msg.mode !== 'procedural' && Boolean(msg.phantomUrl);
     try {
-      phantom = buildBrainPhantom({
-        voxelMm: msg.voxelMm || 1.2,
-        seed: msg.seed ?? 1337,
-        onProgress: (progress) => {
-          self.postMessage({ type: 'init_progress', progress });
-        },
-      });
+      if (wantReal) {
+        try {
+          phantom = await loadBrainPhantomFromUrl(msg.phantomUrl, {
+            onProgress: (progress) => self.postMessage({ type: 'init_progress', progress }),
+          });
+        } catch (_) {
+          phantom = null;
+        }
+      }
+      if (!phantom) {
+        phantom = buildBrainPhantom({
+          voxelMm: msg.voxelMm || 1.2,
+          seed: msg.seed ?? 1337,
+          onProgress: (progress) => self.postMessage({ type: 'init_progress', progress }),
+        });
+        phantom.source = 'procedural';
+      }
       const bakeMs = Math.round(performance.now() - t0);
       self.postMessage({
         type: 'ready',
         dims: phantom.dims,
         voxelMm: phantom.voxelMm,
+        source: phantom.source || 'procedural',
         bakeMs,
       });
     } catch (err) {

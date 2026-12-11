@@ -24,6 +24,7 @@ Todas las imágenes diagnósticas incluidas en `rm/assets/` y `tc/assets/` provi
 | `prostate_sag_21.jpg`, `prostate_cor_21.jpg`, `prostate_ax_21.jpg` | Wikimedia Commons — *Pelvic MRI case 0002* (`Pelvic MRI T1FSE T2frFSE T2FSfrFSE`) | Pilas localizadoras RM Próstata y Pelvis Masculina (`SAG`, `COR`, `AX` × 21 cortes) | CC BY-SA 3.0 | Nevit Dilmen | https://commons.wikimedia.org/wiki/File:Pelvic_MRI_T1FSE_T2frFSE_T2FSfrFSE_05.jpg |
 | `breast_sag_21.jpg`, `breast_cor_21.jpg`, `breast_ax_21.jpg` | Wikimedia Commons — *Breast MRI case 0002* (`T1W FSE ARC / T2W FSE / IDEAL`) & *Breast MRI 04 18* | Pilas localizadoras RM Mama Bilateral 3.0T (`SAG`, `COR`, `AX` × 21 cortes) | CC BY-SA 3.0 | Nevit Dilmen | https://commons.wikimedia.org/wiki/File:Breast_MRI_T1W_FSE_ARC_T2W_FSE_ARC_T2W_FSE_IDEAL_2_03.jpg |
 | `results_body2_atlas.jpg` | Conjuntos clínicos abiertos multiparamétricos (`T1 SE`, `T2 TSE`, `FLAIR/MRCP`, `STIR`) | Atlas diagnóstico multi-región (`4×6`) para `plan_14`..`plan_19` y vistas previas PosiCoil 3D (`mri_09`..`mri_14`) | CC BY-SA 3.0 / 4.0 / CC BY 4.0 | Nevit Dilmen, Hellerhoff, Bjoertvedt, Radschläger13, Ruiz Santiago et al. | https://commons.wikimedia.org |
+| `phantoms/chris_brain_labels.bin.gz` | McCausland Center 3.0T (`chris_t1.nii.gz` + `chris_t2.nii.gz` vía NiiVue) | Fantoma volumétrico cerebral 3D multiparamétrico (`148×196×151`, `1,15 mm` LPS) para la Consola RM Sintética | CC BY-NC 4.0 | Chris Rorden (McCausland Center / NiiVue) | https://github.com/niivue/niivue-demo-images |
 
 ---
 
