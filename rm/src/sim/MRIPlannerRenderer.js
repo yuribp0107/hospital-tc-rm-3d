@@ -5,18 +5,20 @@ import {
   MRI_BODY_RESULT_ATLAS_META,
   MRI_BODY2_RESULT_ATLAS_META,
   MRI_ANATOMY_DATASETS,
+  getMRIVolumeMeta,
   getMRILocalizerFrameRect,
   getMRIResultFrameRect,
   getMRIDatasetInfo,
   getPosiCoilReferenceInfo,
 } from './MRIDatasets.js';
 import {
-  preloadBrainVolumes,
-  getLoadedBrainVolume,
-  hasLoadedBrainVolume,
-  getCachedBrainLocalizerCanvas,
-  renderBrainObliquePixels,
-} from './MRIBrainVolumes.js';
+  hasVolumeCatalogForAnatomy,
+  preloadAnatomyVolumes,
+  getLoadedAnatomyVolume,
+  getLocalizerVolumeForAnatomy,
+  getCachedAnatomyLocalizerCanvas,
+  renderObliquePixels,
+} from './MRIVolumeMPR.js';
 
 export const LOCALIZER_SLICE_COUNT = 21;
 export const LOCALIZER_SLICE_CENTER = 11;
@@ -87,12 +89,12 @@ function notifyMRIListeners(kind, detail, anatKey) {
   }
 }
 
-function _onBrainVolumeLoaded(volKey) {
-  notifyMRIListeners('localizer', `brain_vol_${volKey}`, 'brain');
-  notifyMRIListeners('atlas', `brain_vol_${volKey}`, 'brain');
+function _onAnatomyVolumeLoaded(anatKey, volKey) {
+  notifyMRIListeners('localizer', `${anatKey}_vol_${volKey}`, anatKey);
+  notifyMRIListeners('atlas', `${anatKey}_vol_${volKey}`, anatKey);
 }
 
-export function preloadMRIDatasetForAnatomy(anatomy = 'brain', onLoad) {
+export function preloadMRIDatasetForAnatomy(anatomy = 'brain', onLoad, { preloadVolume = true } = {}) {
   if (typeof Image === 'undefined') return;
   if (typeof onLoad === 'function') {
     _onLoadListeners.add(onLoad);
@@ -138,8 +140,8 @@ export function preloadMRIDatasetForAnatomy(anatomy = 'brain', onLoad) {
     atlasImg.src = atlasSrc;
   }
 
-  if (anatKey === 'brain') {
-    preloadBrainVolumes(_onBrainVolumeLoaded);
+  if (preloadVolume && hasVolumeCatalogForAnatomy(anatKey)) {
+    preloadAnatomyVolumes(anatKey, _onAnatomyVolumeLoaded);
   }
 }
 
@@ -149,7 +151,7 @@ export function preloadDefaultMRIDatasets(onLoad) {
     _onLoadListeners.add(onLoad);
   }
   for (const anatKey of Object.keys(MRI_ANATOMY_DATASETS)) {
-    preloadMRIDatasetForAnatomy(anatKey, onLoad);
+    preloadMRIDatasetForAnatomy(anatKey, onLoad, { preloadVolume: false });
   }
 }
 
@@ -625,8 +627,42 @@ export const MRI_PLAN_CASES = [
   },
 ];
 
+export function getCaseLocalizerMetrics(planCaseOrCaseId) {
+  let anatKey = 'brain';
+  if (planCaseOrCaseId && typeof planCaseOrCaseId === 'object') {
+    anatKey = planCaseOrCaseId.anatomy || 'brain';
+  } else if (typeof planCaseOrCaseId === 'string') {
+    const found = MRI_PLAN_CASES.find((c) => c.id === planCaseOrCaseId);
+    anatKey = found?.anatomy || 'brain';
+  }
+  const volMeta = getMRIVolumeMeta(anatKey);
+  return {
+    anatomy: anatKey,
+    fovMm: Number(volMeta?.localizerFovMm) || 260,
+    stepMm: Number(volMeta?.localizerStepMm) || LOCALIZER_SLICE_STEP_MM,
+  };
+}
+
 export function createInitialMRIPlanState(planCase) {
   const c = planCase || MRI_PLAN_CASES[0];
+  let fovXMm = 220;
+  let fovYMm = 200;
+  let slicesCount = 20;
+  let sliceMm = 4.0;
+  let sliceGapMm = 0.8;
+  if (c.anatomy === 'wrist') {
+    fovXMm = 135;
+    fovYMm = 125;
+    slicesCount = 20;
+    sliceMm = 2.5;
+    sliceGapMm = 0.5;
+  } else if (c.anatomy === 'knee') {
+    fovXMm = 185;
+    fovYMm = 175;
+    slicesCount = 20;
+    sliceMm = 3.5;
+    sliceGapMm = 0.5;
+  }
   return {
     caseId: c.id,
     planeMode: c.planeMode || 'AXIAL',
@@ -636,11 +672,11 @@ export function createInitialMRIPlanState(planCase) {
     centerX: 0.5,
     centerY: 0.5,
     centerZ: 0.5,
-    fovXMm: 220,
-    fovYMm: 200,
-    slicesCount: 20,
-    sliceMm: 4.0,
-    sliceGapMm: 0.8,
+    fovXMm,
+    fovYMm,
+    slicesCount,
+    sliceMm,
+    sliceGapMm,
     sequenceType: c.sequenceType || 'FLAIR',
     phaseAxis: c.recommendedPhaseAxis || 'RL',
     showLandmarks: false,
@@ -665,12 +701,13 @@ function clampVal(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
-export function computeLocalizerSlicePosMm(sliceIdx) {
+export function computeLocalizerSlicePosMm(sliceIdx, stepMm = LOCALIZER_SLICE_STEP_MM) {
   const n = Number(sliceIdx);
   const clamped = Number.isFinite(n)
     ? clampVal(Math.round(n), 1, LOCALIZER_SLICE_COUNT)
     : LOCALIZER_SLICE_CENTER;
-  return (clamped - LOCALIZER_SLICE_CENTER) * LOCALIZER_SLICE_STEP_MM;
+  const step = Number.isFinite(Number(stepMm)) && Number(stepMm) > 0 ? Number(stepMm) : LOCALIZER_SLICE_STEP_MM;
+  return Number(((clamped - LOCALIZER_SLICE_CENTER) * step).toFixed(2));
 }
 
 export function computeWindowLevelFilter(
@@ -771,8 +808,9 @@ function getParamSpanMm(paramName, state, covMm) {
 export function getPlaneBoxGeometry(canvas, plane, state = {}) {
   const W = canvas?.width || 248;
   const H = canvas?.height || 248;
-  const mmPerPx = 260 / W; // campo total visualizado ~260 mm
-  const pxPerMm = W / 260;
+  const localizerFovMm = getCaseLocalizerMetrics(state?.caseId).fovMm;
+  const mmPerPx = localizerFovMm / W;
+  const pxPerMm = W / localizerFovMm;
 
   const mapping = getMRIPlaneAxisMapping(plane, state);
   const hNorm = Number.isFinite(Number(state?.[mapping.hCenterKey])) ? Number(state[mapping.hCenterKey]) : 0.5;
@@ -1225,12 +1263,14 @@ function drawMRIAnatomicalGuides(ctx, W, H, plane, planCase) {
   ctx.restore();
 }
 
-function drawMillimeterRuler(ctx, W, H) {
+function drawMillimeterRuler(ctx, W, H, fovMm = 260) {
   ctx.save();
   ctx.strokeStyle = 'rgba(148, 163, 184, 0.36)';
   ctx.lineWidth = 1;
-  for (let mm = -100; mm <= 100; mm += 20) {
-    const posPx = ((mm + 130) / 260) * W;
+  const span = Math.max(80, Number(fovMm) || 260);
+  const maxTickMm = Math.max(20, Math.floor((span * 0.42) / 20) * 20);
+  for (let mm = -maxTickMm; mm <= maxTickMm; mm += 20) {
+    const posPx = ((mm + span * 0.5) / span) * W;
     const tick = mm % 60 === 0 ? 6 : 3;
     if (posPx > 20 && posPx < H - 20) {
       ctx.beginPath();
@@ -1261,12 +1301,13 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
   const W = canvas.width;
   const H = canvas.height;
   const geom = getPlaneBoxGeometry(canvas, planeKey, state);
+  const metrics = getCaseLocalizerMetrics(planCase || state?.caseId);
   const sliceIdx = clampVal(
     Math.round(Number(state.localizerSlices?.[planeKey] ?? LOCALIZER_SLICE_CENTER)),
     1,
     LOCALIZER_SLICE_COUNT
   );
-  const posMm = computeLocalizerSlicePosMm(sliceIdx);
+  const posMm = computeLocalizerSlicePosMm(sliceIdx, metrics.stepMm);
   const wl = computeWindowLevelFilter(state.windowWidth, state.windowLevel);
 
   ctx.fillStyle = '#040812';
@@ -1286,9 +1327,9 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
   ctx.save();
   if ('filter' in ctx) ctx.filter = wl.cssFilter;
   const custom = CUSTOM_PLANE_IMAGES[planeKey];
-  const anatKey = planCase?.anatomy || 'brain';
-  const brainMprCanvas = anatKey === 'brain' && hasLoadedBrainVolume('t1')
-    ? getCachedBrainLocalizerCanvas(planeKey, sliceIdx, posMm, 220)
+  const anatKey = planCase?.anatomy || metrics.anatomy || 'brain';
+  const mprCanvas = hasVolumeCatalogForAnatomy(anatKey) && getLocalizerVolumeForAnatomy(anatKey)
+    ? getCachedAnatomyLocalizerCanvas(anatKey, planeKey, sliceIdx, posMm, 220)
     : null;
   const builtinSheet = BUILTIN_ANATOMY_SHEETS[anatKey]?.[planeKey] || null;
   const builtinReady = Boolean(
@@ -1311,9 +1352,9 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
     const dy = padTop + (availH - dh) * 0.5;
     ctx.globalAlpha = 0.94;
     ctx.drawImage(custom, dx, dy, dw, dh);
-  } else if (brainMprCanvas) {
+  } else if (mprCanvas) {
     ctx.globalAlpha = 0.98;
-    ctx.drawImage(brainMprCanvas, 0, 0, W, H);
+    ctx.drawImage(mprCanvas, 0, 0, W, H);
   } else if (builtinReady) {
     const padX = 10;
     const padTop = 19;
@@ -1342,7 +1383,7 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
   ctx.restore();
   if ('filter' in ctx) ctx.filter = 'none';
 
-  drawMillimeterRuler(ctx, W, H);
+  drawMillimeterRuler(ctx, W, H, metrics.fovMm);
 
   // Referencias anatómicas guía siempre visibles sobre fondo procedural o imagen cargada
   if (state.showLandmarks) {
@@ -1492,12 +1533,13 @@ export function renderTriplanarLocalizer(canvas, plane, planCase, state, opts = 
   ctx.textAlign = 'left';
 
   // Sello PACS de corte actual IMA X/21 (±mm)
-  const imaText = `IMA ${sliceIdx}/${LOCALIZER_SLICE_COUNT} (${posMm >= 0 ? '+' : ''}${posMm}mm)`;
+  const posLabel = Number.isInteger(posMm) ? posMm : Number(posMm.toFixed(1));
+  const imaText = `IMA ${sliceIdx}/${LOCALIZER_SLICE_COUNT} (${posLabel >= 0 ? '+' : ''}${posLabel}mm)`;
   ctx.font = 'bold 9px monospace';
   const imaW = ctx.measureText(imaText).width + 8;
   ctx.fillStyle = 'rgba(4, 7, 18, 0.76)';
   ctx.fillRect(4, 21, imaW, 14);
-  ctx.fillStyle = custom ? '#a78bfa' : (brainMprCanvas || builtinReady) ? '#67e8f9' : '#94a3b8';
+  ctx.fillStyle = custom ? '#a78bfa' : (mprCanvas || builtinReady) ? '#67e8f9' : '#94a3b8';
   ctx.fillText(imaText, 8, 31);
 
   if (opts?.dragBadge) {
@@ -1754,15 +1796,33 @@ export function renderMRIResultSlice(canvas, planCase, state, evalRes, isIdeal =
   ctx.fillRect(0, 0, W, H);
 
   const anatKey = planCase?.anatomy || 'brain';
-  const t1Vol = anatKey === 'brain' ? getLoadedBrainVolume('t1') : null;
-  const t2Vol = anatKey === 'brain' ? getLoadedBrainVolume('t2') : null;
+  const volMeta = getMRIVolumeMeta(anatKey);
   const seqUpper = String(seq || 'T2 TSE').toUpperCase();
-  const hasRequiredVolumes = seqUpper.includes('T1')
-    ? Boolean(t1Vol)
-    : (seqUpper.includes('FLAIR') || seqUpper.includes('STIR'))
-      ? Boolean(t1Vol && t2Vol)
-      : Boolean(t2Vol);
-  const useBrainMPR = Boolean(anatKey === 'brain' && hasRequiredVolumes && typeof document !== 'undefined');
+  let vol1 = null;
+  let vol2 = null;
+  let useLiveMPR = false;
+
+  if (anatKey === 'brain') {
+    const t1Vol = getLoadedAnatomyVolume('brain', 't1');
+    const t2Vol = getLoadedAnatomyVolume('brain', 't2');
+    const hasRequiredVolumes = seqUpper.includes('T1')
+      ? Boolean(t1Vol)
+      : (seqUpper.includes('FLAIR') || seqUpper.includes('STIR'))
+        ? Boolean(t1Vol && t2Vol)
+        : Boolean(t2Vol);
+    if (hasRequiredVolumes && typeof document !== 'undefined') {
+      vol1 = t1Vol || t2Vol;
+      vol2 = t2Vol || t1Vol;
+      useLiveMPR = true;
+    }
+  } else if (volMeta) {
+    const primaryVol = getLoadedAnatomyVolume(anatKey, 'primary');
+    if (primaryVol && typeof document !== 'undefined') {
+      vol1 = primaryVol;
+      vol2 = null;
+      useLiveMPR = true;
+    }
+  }
 
   const rect = getMRIResultFrameRect(planCase?.id, seq);
   const atlasImg = BUILTIN_RESULT_ATLASES[rect.atlasKey] || null;
@@ -1777,7 +1837,7 @@ export function renderMRIResultSlice(canvas, planCase, state, evalRes, isIdeal =
   ctx.rect(6, 18, W - 12, H - 32);
   ctx.clip();
 
-  if (useBrainMPR) {
+  if (useLiveMPR) {
     const planeMode = isIdeal ? (planCase.planeMode || 'AXIAL') : (state?.planeMode || planCase.planeMode || 'AXIAL');
     const sagAngleDeg = isIdeal ? (planCase.targetSagAngleDeg || 0) : (state?.sagAngleDeg ?? planCase.targetSagAngleDeg ?? 0);
     const corAngleDeg = isIdeal ? (planCase.targetCorAngleDeg || 0) : (state?.corAngleDeg ?? planCase.targetCorAngleDeg ?? 0);
@@ -1802,10 +1862,12 @@ export function renderMRIResultSlice(canvas, planCase, state, evalRes, isIdeal =
     const maxSpan = Math.max(spanUMm, spanVMm, 1);
     const drawW = Math.max(48, Math.round(drawSide * (spanUMm / maxSpan)));
     const drawH = Math.max(48, Math.round(drawSide * (spanVMm / maxSpan)));
+    const hasAliasRisk = Boolean(evalRes?.aliasingRisk || Number(state?.fovYMm) < (planCase?.fovYMm ?? 180) - 25);
 
-    const pixels = renderBrainObliquePixels({
-      t1Vol,
-      t2Vol,
+    const pixels = renderObliquePixels({
+      vol1,
+      vol2,
+      nativeContrast: volMeta?.nativeContrast || 'T2',
       planeMode,
       sagAngleDeg,
       corAngleDeg,
@@ -1815,10 +1877,11 @@ export function renderMRIResultSlice(canvas, planCase, state, evalRes, isIdeal =
       spanVMm,
       phaseAlongU,
       sequenceType: seq,
-      enableWrap: !isIdeal,
+      enableWrap: anatKey === 'brain' ? !isIdeal : (!isIdeal && hasAliasRisk),
       sliceOffsetMm: 0,
       width: drawW,
       height: drawH,
+      fovLocalizerMm: volMeta?.localizerFovMm || 260,
     });
 
     const off = document.createElement('canvas');
@@ -1924,7 +1987,7 @@ export function renderMRIResultSlice(canvas, planCase, state, evalRes, isIdeal =
     ctx.textAlign = 'left';
   }
 
-  if (useBrainMPR || useRealAtlas) {
+  if (useLiveMPR || useRealAtlas) {
     const dsInfo = getMRIDatasetInfo(planCase, seq);
     ctx.fillStyle = 'rgba(103, 232, 249, 0.8)';
     ctx.font = 'bold 8.5px monospace';

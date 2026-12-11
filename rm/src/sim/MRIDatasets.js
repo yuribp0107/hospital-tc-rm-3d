@@ -82,28 +82,138 @@ export const MRI_BODY2_RESULT_ATLAS_META = {
   },
 };
 
-export const MRI_BRAIN_VOLUMES = {
-  nx: 138,
-  ny: 188,
-  nz: 139,
-  voxelMm: 1.2,
-  originRas: [-83.12, -118.12, -77.12],
-  cols: 14,
-  rows: 10,
-  localizerFovMm: 260,
-  source: 'McCausland Center 3.0T (Chris T1/T2 MPR 3D)',
-  license: 'CC BY-NC 4.0',
-  volumes: {
-    t1: {
-      src: './assets/volumes/chris_t1_mosaic.jpg',
-      label: 'McCausland 3.0T Chris T1 MPR',
+export const MRI_VOLUME_CATALOG = {
+  brain: {
+    nx: 138,
+    ny: 188,
+    nz: 139,
+    voxelMm: 1.2,
+    originRas: [-83.12, -118.12, -77.12],
+    cols: 14,
+    rows: 10,
+    localizerFovMm: 260,
+    localizerStepMm: 6,
+    nativeContrast: 'DUAL',
+    source: 'McCausland Center 3.0T (Chris T1/T2 MPR 3D)',
+    license: 'CC BY-NC 4.0',
+    volumes: {
+      t1: {
+        src: './assets/volumes/chris_t1_mosaic.jpg',
+        label: 'McCausland 3.0T Chris T1 MPR',
+      },
+      t2: {
+        src: './assets/volumes/chris_t2_mosaic.jpg',
+        label: 'McCausland 3.0T Chris T2 MPR',
+      },
     },
-    t2: {
-      src: './assets/volumes/chris_t2_mosaic.jpg',
-      label: 'McCausland 3.0T Chris T2 MPR',
+  },
+  knee: {
+    nx: 96,
+    ny: 180,
+    nz: 180,
+    voxelMm: 1.0,
+    originRas: [-47.5, -89.5, -89.5],
+    cols: 15,
+    rows: 12,
+    localizerFovMm: 230,
+    localizerStepMm: 4.5,
+    nativeContrast: 'STIR',
+    source: 'TotalSegmentator MRI v3.0.0 (s0475 · GE SIGNA Pioneer 3.0T 3D GRE)',
+    license: 'CC BY 4.0',
+    volumes: {
+      primary: {
+        src: './assets/volumes/knee_s0475_mosaic.jpg',
+        label: 'TotalSegmentator 3.0T Rodilla s0475 MPR 3D',
+      },
+    },
+  },
+  cervical: {
+    nx: 150,
+    ny: 150,
+    nz: 145,
+    voxelMm: 1.2,
+    originRas: [-89.4, -89.4, -86.4],
+    cols: 13,
+    rows: 12,
+    localizerFovMm: 260,
+    localizerStepMm: 6.0,
+    nativeContrast: 'T2',
+    source: 'TotalSegmentator MRI v3.0.0 (s0506 · GE SIGNA Pioneer 3.0T 3D T2)',
+    license: 'CC BY 4.0',
+    volumes: {
+      primary: {
+        src: './assets/volumes/cervical_s0506_mosaic.jpg',
+        label: 'TotalSegmentator 3.0T Cervical s0506 T2 MPR 3D',
+      },
+    },
+  },
+  wrist: {
+    nx: 156,
+    ny: 70,
+    nz: 166,
+    voxelMm: 0.6,
+    originRas: [-46.5, -20.7, -49.5],
+    cols: 12,
+    rows: 14,
+    localizerFovMm: 160,
+    localizerStepMm: 2.0,
+    nativeContrast: 'T1',
+    source: 'TotalSegmentator MRI v3.0.0 (s0461 · Siemens Skyra 3.0T 0.4mm GRE)',
+    license: 'CC BY 4.0',
+    volumes: {
+      primary: {
+        src: './assets/volumes/wrist_s0461_mosaic.jpg',
+        label: 'TotalSegmentator 3.0T Muñeca s0461 MPR 3D',
+      },
+    },
+  },
+  lumbar: {
+    nx: 78,
+    ny: 172,
+    nz: 214,
+    voxelMm: 1.4,
+    originRas: [-53.9, -119.7, -149.1],
+    cols: 20,
+    rows: 11,
+    localizerFovMm: 280,
+    localizerStepMm: 5.0,
+    nativeContrast: 'T2',
+    source: 'SPIDER Lumbar Spine MRI (107_t2_SPACE · 3D T2 SPACE)',
+    license: 'CC BY 4.0',
+    volumes: {
+      primary: {
+        src: './assets/volumes/lumbar_spider107_mosaic.jpg',
+        label: 'SPIDER Lumbar 107 T2 SPACE MPR 3D',
+      },
+    },
+  },
+  hip: {
+    nx: 180,
+    ny: 64,
+    nz: 194,
+    voxelMm: 1.6,
+    originRas: [-143.2, -50.4, -154.4],
+    cols: 10,
+    rows: 20,
+    localizerFovMm: 300,
+    localizerStepMm: 4.5,
+    nativeContrast: 'GRE',
+    source: 'TotalSegmentator MRI v3.0.0 (s0699 · Siemens Skyra 3.0T 3D GRE)',
+    license: 'CC BY 4.0',
+    volumes: {
+      primary: {
+        src: './assets/volumes/hip_s0699_mosaic.jpg',
+        label: 'TotalSegmentator 3.0T Cadera Bilateral s0699 MPR 3D',
+      },
     },
   },
 };
+
+export const MRI_BRAIN_VOLUMES = MRI_VOLUME_CATALOG.brain;
+
+export function getMRIVolumeMeta(anatomy = 'brain') {
+  return MRI_VOLUME_CATALOG[anatomy] || null;
+}
 
 export const MRI_ANATOMY_DATASETS = {
   brain: {
@@ -129,13 +239,13 @@ export const MRI_ANATOMY_DATASETS = {
       COR: './assets/knee_cor_21.jpg',
       AX: './assets/knee_ax_21.jpg',
     },
-    localizerSource: 'Wikimedia Knee MRI case 0002 + T2/Baker (21 cortes)',
-    license: 'CC BY-SA 3.0',
+    localizerSource: 'TotalSegmentator MRI v3.0.0 s0475 MPR 3D (respaldo Wikimedia JPG)',
+    license: 'CC BY 4.0',
     seqSources: {
-      'T1 SE': { source: 'Knee MRI case 0002 (T1 TSE)', license: 'CC BY-SA 3.0' },
-      'T2 TSE': { source: 'Knee MRI case 0002 (T2 TSE)', license: 'CC BY-SA 3.0' },
-      'FLAIR': { source: 'Knee MRI PD/T2 TSE', license: 'CC BY-SA 3.0' },
-      'STIR': { source: 'Knee MRI Fat-Sat / PDW', license: 'CC BY-SA 3.0' },
+      'T1 SE': { source: 'TotalSegmentator 3.0T (Rodilla s0475 T1 MPR)', license: 'CC BY 4.0' },
+      'T2 TSE': { source: 'TotalSegmentator 3.0T (Rodilla s0475 T2 MPR)', license: 'CC BY 4.0' },
+      'FLAIR': { source: 'TotalSegmentator 3.0T (Rodilla s0475 FLAIR MPR)', license: 'CC BY 4.0' },
+      'STIR': { source: 'TotalSegmentator 3.0T (Rodilla s0475 3D STIR/GRE MPR)', license: 'CC BY 4.0' },
     },
   },
   cervical: {
@@ -147,13 +257,13 @@ export const MRI_ANATOMY_DATASETS = {
       COR: './assets/cervical_cor_21.jpg',
       AX: './assets/cervical_ax_21.jpg',
     },
-    localizerSource: 'Cervical Spine MRI + Spinal Cord Toolbox (PAM50)',
-    license: 'CC BY-SA 3.0 / MIT',
+    localizerSource: 'TotalSegmentator MRI v3.0.0 s0506 T2 MPR 3D (respaldo JPG)',
+    license: 'CC BY 4.0',
     seqSources: {
-      'T1 SE': { source: 'Cervical Spine T1FSE', license: 'CC BY-SA 3.0' },
-      'T2 TSE': { source: 'Cervical Spine T2frFSE + SCT', license: 'CC BY-SA 3.0 / MIT' },
-      'FLAIR': { source: 'Cervical MRI Multi-Contraste', license: 'CC BY-SA 3.0' },
-      'STIR': { source: 'Cervical Spine STIR', license: 'CC BY-SA 3.0' },
+      'T1 SE': { source: 'TotalSegmentator 3.0T (Cervical s0506 T1 MPR)', license: 'CC BY 4.0' },
+      'T2 TSE': { source: 'TotalSegmentator 3.0T (Cervical s0506 3D T2 MPR)', license: 'CC BY 4.0' },
+      'FLAIR': { source: 'TotalSegmentator 3.0T (Cervical s0506 FLAIR MPR)', license: 'CC BY 4.0' },
+      'STIR': { source: 'TotalSegmentator 3.0T (Cervical s0506 STIR MPR)', license: 'CC BY 4.0' },
     },
   },
   shoulder: {
@@ -219,13 +329,13 @@ export const MRI_ANATOMY_DATASETS = {
       COR: './assets/wrist_cor_21.jpg',
       AX: './assets/wrist_ax_21.jpg',
     },
-    localizerSource: 'Wrist MRI T1FSE/PD/STIR + RM Kienböck Coronal',
-    license: 'CC BY-SA 3.0 / 4.0',
+    localizerSource: 'TotalSegmentator MRI v3.0.0 s0461 0.4mm MPR 3D (respaldo JPG)',
+    license: 'CC BY 4.0',
     seqSources: {
-      'T1 SE': { source: 'RM Carpo Kienböck (T1 Coronal)', license: 'CC BY-SA 4.0' },
-      'T2 TSE': { source: 'Wrist MRI PDfrFSE', license: 'CC BY-SA 3.0' },
-      'FLAIR': { source: 'Wrist MRI T1FSE Axial', license: 'CC BY-SA 3.0' },
-      'STIR': { source: 'Wrist MRI STIR', license: 'CC BY-SA 3.0' },
+      'T1 SE': { source: 'TotalSegmentator 3.0T (Muñeca s0461 3D GRE T1)', license: 'CC BY 4.0' },
+      'T2 TSE': { source: 'TotalSegmentator 3.0T (Muñeca s0461 T2 MPR)', license: 'CC BY 4.0' },
+      'FLAIR': { source: 'TotalSegmentator 3.0T (Muñeca s0461 FLAIR MPR)', license: 'CC BY 4.0' },
+      'STIR': { source: 'TotalSegmentator 3.0T (Muñeca s0461 STIR MPR)', license: 'CC BY 4.0' },
     },
   },
   lumbar: {
@@ -237,13 +347,13 @@ export const MRI_ANATOMY_DATASETS = {
       COR: './assets/lumbar_cor_21.jpg',
       AX: './assets/lumbar_ax_21.jpg',
     },
-    localizerSource: 'Wikimedia Lumbar MRI T1FSE/T2/STIR + Ligamenta Flava T2 Ax',
-    license: 'CC BY-SA 3.0',
+    localizerSource: 'SPIDER Lumbar Spine 107 T2 SPACE MPR 3D (respaldo JPG)',
+    license: 'CC BY 4.0',
     seqSources: {
-      'T1 SE': { source: 'Lumbar MRI T1FSE Sagital', license: 'CC BY-SA 3.0' },
-      'T2 TSE': { source: 'Lumbar MRI T2frFSE L1–S1', license: 'CC BY-SA 3.0' },
-      'FLAIR': { source: 'Lumbar MRT T2 Axial Ligamenta', license: 'CC BY-SA 3.0' },
-      'STIR': { source: 'Lumbar MRI STIR', license: 'CC BY-SA 3.0' },
+      'T1 SE': { source: 'SPIDER Lumbar 107 (T1 MPR)', license: 'CC BY 4.0' },
+      'T2 TSE': { source: 'SPIDER 1.5T (Lumbar 107 3D T2 SPACE MPR)', license: 'CC BY 4.0' },
+      'FLAIR': { source: 'SPIDER Lumbar 107 (FLAIR MPR)', license: 'CC BY 4.0' },
+      'STIR': { source: 'SPIDER Lumbar 107 (STIR MPR)', license: 'CC BY 4.0' },
     },
   },
   hip: {
@@ -255,13 +365,13 @@ export const MRI_ANATOMY_DATASETS = {
       COR: './assets/hip_cor_21.jpg',
       AX: './assets/hip_ax_21.jpg',
     },
-    localizerSource: 'Wikimedia Pelvis MR Front + Pelvic MRI + NAVO/STIR Caderas',
-    license: 'CC BY-SA 3.0 / CC BY 4.0',
+    localizerSource: 'TotalSegmentator MRI v3.0.0 s0699 3D MPR (respaldo JPG)',
+    license: 'CC BY 4.0',
     seqSources: {
-      'T1 SE': { source: 'Hip MRI AVN Cabeza Femoral (T1)', license: 'CC BY 4.0' },
-      'T2 TSE': { source: 'Pelvis MR Front Bilateral Caderas', license: 'CC BY-SA 3.0' },
-      'FLAIR': { source: 'Pelvic MRI Axial Cabezas Femorales', license: 'CC BY-SA 3.0' },
-      'STIR': { source: 'Hip MRI Transient Osteoporosis (STIR)', license: 'CC BY 4.0' },
+      'T1 SE': { source: 'TotalSegmentator 3.0T (Cadera s0699 T1 MPR)', license: 'CC BY 4.0' },
+      'T2 TSE': { source: 'TotalSegmentator 3.0T (Cadera s0699 T2 MPR)', license: 'CC BY 4.0' },
+      'FLAIR': { source: 'TotalSegmentator 3.0T (Cadera s0699 FLAIR MPR)', license: 'CC BY 4.0' },
+      'STIR': { source: 'TotalSegmentator 3.0T (Cadera s0699 3D STIR/GRE MPR)', license: 'CC BY 4.0' },
     },
   },
   liver: {
@@ -518,6 +628,20 @@ export const MRI_ATTRIBUTIONS = [
     license: 'CC BY-SA 4.0 / CC BY 3.0 / Dominio público',
     url: 'https://commons.wikimedia.org',
   },
+  {
+    modality: 'RM 3.0T',
+    name: 'TotalSegmentator MRI v3.0.0 (Wasserthal et al. · Univ. Hospital Basel)',
+    usage: 'Volúmenes 3D isotrópicos de Rodilla (s0475), Columna Cervical (s0506), Muñeca (s0461) y Cadera Bilateral (s0699) para MPR oblicuo en vivo',
+    license: 'CC BY 4.0',
+    url: 'https://doi.org/10.5281/zenodo.22688334',
+  },
+  {
+    modality: 'RM 1.5T',
+    name: 'SPIDER Lumbar Spine MRI (van der Graaf et al. · Radboudumc)',
+    usage: 'Volumen 3D T2 SPACE de Columna Lumbar L1–S1 (107_t2_SPACE) para MPR oblicuo en vivo',
+    license: 'CC BY 4.0',
+    url: 'https://doi.org/10.5281/zenodo.10159290',
+  },
 ];
 
 export const DATASET_ATTRIBUTIONS = MRI_ATTRIBUTIONS;
@@ -571,7 +695,11 @@ export function getMRIDatasetInfo(planCase, sequenceName = 'T2 TSE') {
     source: anatMeta.localizerSource,
     license: anatMeta.license,
   };
-  const prefix = anatomy === 'brain' ? 'Chris 3.0T' : anatMeta.label;
+  const prefix = anatomy === 'brain'
+    ? 'Chris 3.0T'
+    : MRI_VOLUME_CATALOG[anatomy]
+      ? `MPR 3D · ${anatMeta.label}`
+      : anatMeta.label;
   return {
     caseId,
     anatomy,

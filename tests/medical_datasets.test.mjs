@@ -122,6 +122,8 @@ test('assets/ATTRIBUTION.md documents all open databases and combined tc/assets 
     'MRCP',
     'Breast MRI',
     'Fußes',
+    'TotalSegmentator MRI v3.0.0',
+    'SPIDER Lumbar Spine',
     'tc/assets/',
     'rm/assets/',
     'rx/assets/',
@@ -134,8 +136,8 @@ test('assets/ATTRIBUTION.md documents all open databases and combined tc/assets 
   const attribBytes = fs.statSync(attribPath).size;
   const totalBytes = tcAssetsBytes + rmAssetsBytes + attribBytes;
 
-  assert.ok(totalBytes < 7.5 * 1024 * 1024, `Combined assets size (${totalBytes} B) exceeds 7.5 MB budget`);
-  assert.ok(CT_ATTRIBUTIONS.length + MRI_ATTRIBUTIONS.length >= 9);
+  assert.ok(totalBytes < 11.0 * 1024 * 1024, `Combined assets size (${totalBytes} B) exceeds 11.0 MB budget`);
+  assert.ok(CT_ATTRIBUTIONS.length + MRI_ATTRIBUTIONS.length >= 11);
 });
 
 test('every CT case has real axial and matching topogram scout assets', () => {
