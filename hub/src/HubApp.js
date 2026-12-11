@@ -295,6 +295,14 @@ export class HubApp {
                     </div>
                     <span class="hub-wc-go">Entrar ${icon('arrowRight')}</span>
                   </a>
+                  <a class="hub-world-card rm" id="btnHubEnterRMSynth" href="./mri/planificador/consola/index.html">
+                    <div class="hub-wc-icon">${icon('brain', 'ui-ico ui-ico-lg')}</div>
+                    <div class="hub-wc-body">
+                      <strong>Consola RM Sintética</strong>
+                      <span>Fantoma 3D · SE/TSE/FLAIR/STIR/GRE · Espacio-k</span>
+                    </div>
+                    <span class="hub-wc-go">Entrar ${icon('arrowRight')}</span>
+                  </a>
                 </div>
 
                 <div class="hub-diff-box">

@@ -259,6 +259,7 @@ export class RMHUD extends BaseHUD {
           <div class="mri-plan-tool-btns">
             <button type="button" class="hud-btn" id="btnMriPlanLandmarks">${icon('eye')} Mostrar Referencias Guía</button>
             <button type="button" class="hud-btn" id="btnMriPlanReset">${icon('reset')} Reiniciar Bloque</button>
+            <a class="hud-btn" id="btnMriPlanOpenSynth" href="../mri/planificador/consola/index.html" title="Abrir Consola RM Sintética (física de pulsos y espacio-k)">${icon('sliders')} Consola Sintética</a>
             <button type="button" class="hud-btn hidden" id="btnMriClearAllImgs" title="Quitar todas las imágenes localizadoras cargadas">${icon('trash')} Limpiar Imágenes</button>
             <input type="file" id="inpMriUploadPlane" accept="image/*" class="hidden">
           </div>
