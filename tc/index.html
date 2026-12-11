@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Simulador clínico 3D interactivo de Tomografía Computarizada (TC): posicionamiento en gantry, planificación sobre topograma, inyector de contraste IV y dosimetría ALARA.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#0d131f">
+  <title>Mundo TC — Simulador Clínico 3D de Tomografía</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230d131f'/><circle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2.4'/><circle cx='16' cy='16' r='4.5' fill='none' stroke='%23e2f1ff' stroke-width='2.2'/></svg>">
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/style.css">
+  <link rel="stylesheet" href="../css/ui-plugins.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "../vendor/three/three.module.js",
+      "three/addons/": "../vendor/three/addons/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="ui-root">
+    <div id="hud"></div>
+  </div>
+  <div id="loading">
+    <div class="loading-box">
+      <div class="loading-emblem" aria-hidden="true">
+        <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="24" cy="22" r="16" opacity="0.35"/>
+          <circle cx="24" cy="22" r="9"/>
+          <path d="M10 42h28"/>
+          <path d="M18 36l2-6h8l2 6"/>
+        </svg>
+      </div>
+      <div class="loading-title">Mundo TC — Tomografía Computarizada</div>
+      <div class="loading-sub">SIMULADOR CLÍNICO DE IMAGENOLOGÍA 3D</div>
+      <div class="loading-bar"><div class="loading-fill"></div></div>
+      <div class="loading-msg">Preparando sala de Tomografía, gantry, inyector IV y consola…</div>
+    </div>
+  </div>
+  <script>
+    window.__mbError = function (msg) {
+      var l = document.getElementById('loading');
+      if (!l) return;
+      l.classList.remove('hidden', 'fade-out');
+      l.classList.add('error');
+      var m = l.querySelector('.loading-msg');
+      if (m) m.textContent = msg;
+    };
+    if (location.protocol === 'file:') {
+      window.addEventListener('DOMContentLoaded', function () {
+        window.__mbError('Abre el simulador con iniciar-simulador.bat (los navegadores bloquean módulos ES con doble clic).');
+      });
+    }
+    window.addEventListener('error', function (e) {
+      var l = document.getElementById('loading');
+      if (!l || l.classList.contains('hidden')) return;
+      window.__mbError('Error al cargar Mundo TC: ' + (e.message || 'revisa la consola (F12)'));
+    });
+  </script>
+  <script type="module" src="./src/main.js" onerror="__mbError('No se pudo cargar el simulador TC (¿falta vendor/three?). Revisa la consola (F12).')"></script>
+</body>
+</html>

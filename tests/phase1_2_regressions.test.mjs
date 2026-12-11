@@ -1,4 +1,4 @@
-// tests/phase1_2_regressions.test.mjs — Regression assertions for Phase 1-2 UI, engine fixes, icons, tokens, and assets
+// tests/phase1_2_regressions.test.mjs — Regression assertions for Phase 1-2 UI, modular architecture, icons, tokens, and assets
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,21 +6,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { UIPluginManager } from '../src/ui/UIPluginManager.js';
-import { Save } from '../src/core/Save.js';
-import { icon } from '../src/ui/icons.js';
-import { MRI_CASES, resetMRIStateForCase } from '../src/sim/MRICases.js';
+import { UIPluginManager } from '../shared/ui/UIPluginManager.js';
+import { Save } from '../shared/core/Save.js';
+import { icon } from '../shared/ui/icons.js';
+import { MRI_CASES, resetMRIStateForCase } from '../rm/src/sim/MRICases.js';
 import {
   preloadScoutForCase,
   hasUserCustomScout,
   getRealCTAxialImage,
-} from '../src/sim/ScoutRenderer.js';
+} from '../tc/src/sim/ScoutRenderer.js';
 import {
   preloadMRIDatasetForAnatomy,
   offMRIDatasetLoad,
   hasBuiltinMRIPlaneDataset,
   hasBuiltinMRIResultAtlas,
-} from '../src/sim/MRIPlannerRenderer.js';
+} from '../rm/src/sim/MRIPlannerRenderer.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -201,12 +201,12 @@ function createMockDocument() {
 // ---------------------------------------------------------------------------
 
 test('UIPluginManager calls audio.play("click") (zero audio.click) and excludes #btnHubOpenPlugins on outside click', () => {
-  const src = readRepoFile('src/ui/UIPluginManager.js');
+  const src = readRepoFile('shared/ui/UIPluginManager.js');
   assert.doesNotMatch(src, /audio\??\.click\b/, 'UIPluginManager must never call broken audio.click()');
   assert.match(src, /#btnHubOpenPlugins/, 'UIPluginManager must exclude #btnHubOpenPlugins in pointerdown handler');
   assert.match(src, /getProgressSummary\?\.\(\)\?\.totalCases/, 'UIPluginManager must render dynamic totalCases');
 
-  const quickSrc = readRepoFile('src/ui/plugins/QuickControlsPlugin.js');
+  const quickSrc = readRepoFile('shared/ui/plugins/QuickControlsPlugin.js');
   assert.doesNotMatch(quickSrc, /25 casos/, 'QuickControlsPlugin must not contain stale 25 casos text');
   assert.match(quickSrc, /getProgressSummary\?\.\(\)\?\.totalCases/, 'QuickControlsPlugin must use dynamic totalCases');
 
@@ -288,19 +288,20 @@ test('UIPluginManager calls audio.play("click") (zero audio.click) and excludes 
 });
 
 // ---------------------------------------------------------------------------
-// 2. SimulatorGame prefixes, MRIBridge removal, preload & listener reuse
+// 2. Monolith src/ deleted, legacy mri/ intact, zero dead refs, isolated prefixes & lazy preloads
 // ---------------------------------------------------------------------------
 
-test('SimulatorGame uses exclusive worklist prefixes, removes MRIBridge, avoids startup storm, and reuses bound callbacks', () => {
-  const simSrc = readRepoFile('src/sim/SimulatorGame.js');
-  const hudSrc = readRepoFile('src/ui/SimHUD.js');
-
-  // Legacy mri/ stays intact, while src/sim/MRIBridge.js is deleted
-  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'src/sim/MRIBridge.js')), false, 'src/sim/MRIBridge.js must be deleted');
+test('src/ is deleted, legacy mri/ stays intact, zero dead refs across TCGame/TCHUD/RMGame/RMHUD/HubApp, and exclusive worklist prefixes', () => {
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'src')), false, 'Superseded src/ directory must be deleted');
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'mri/posicoil/index.html')), true, 'mri/posicoil/index.html must stay intact');
   assert.equal(fs.existsSync(path.join(REPO_ROOT, 'mri/planificador/index.html')), true, 'mri/planificador/index.html must stay intact');
 
-  // Zero dead MRIBridge / #mriModal / AssetLoader references in SimulatorGame & SimHUD
+  const tcGameSrc = readRepoFile('tc/src/sim/TCGame.js');
+  const tcHudSrc = readRepoFile('tc/src/ui/TCHUD.js');
+  const rmGameSrc = readRepoFile('rm/src/sim/RMGame.js');
+  const rmHudSrc = readRepoFile('rm/src/ui/RMHUD.js');
+  const hubAppSrc = readRepoFile('hub/src/HubApp.js');
+
   for (const forbidden of [
     'MRIBridge',
     'AssetLoader',
@@ -312,30 +313,45 @@ test('SimulatorGame uses exclusive worklist prefixes, removes MRIBridge, avoids 
     '_openMRIModal',
     '_handleMRIMessage',
   ]) {
-    assert.equal(simSrc.includes(forbidden), false, `SimulatorGame.js must not reference ${forbidden}`);
-    assert.equal(hudSrc.includes(forbidden), false, `SimHUD.js must not reference ${forbidden}`);
+    for (const [label, content] of [
+      ['TCGame.js', tcGameSrc],
+      ['TCHUD.js', tcHudSrc],
+      ['RMGame.js', rmGameSrc],
+      ['RMHUD.js', rmHudSrc],
+      ['HubApp.js', hubAppSrc],
+    ]) {
+      assert.equal(content.includes(forbidden), false, `${label} must not reference ${forbidden}`);
+    }
   }
 
-  // activeWorklistUid assignments only use tc:, mri_pos:, mri_plan: (plus null / item.uid)
-  const uidAssignments = [...simSrc.matchAll(/this\.activeWorklistUid\s*=\s*([^;\n]+)/g)].map((m) => m[1].trim());
-  assert.ok(uidAssignments.length >= 4);
-  for (const expr of uidAssignments) {
+  // activeWorklistUid assignments in TCGame.js only use tc: (or null)
+  const tcUidAssignments = [...tcGameSrc.matchAll(/this\.activeWorklistUid\s*=\s*([^;\n]+)/g)].map((m) => m[1].trim());
+  assert.ok(tcUidAssignments.length >= 1, 'TCGame.js must assign activeWorklistUid');
+  for (const expr of tcUidAssignments) {
     if (expr === 'null' || expr === 'item.uid') continue;
-    assert.match(expr, /^`(?:tc|mri_pos|mri_plan):/, `Unexpected activeWorklistUid assignment: ${expr}`);
+    assert.match(expr, /^`tc:/, `Unexpected TCGame activeWorklistUid assignment: ${expr}`);
   }
-  assert.doesNotMatch(simSrc, /activeWorklistUid\s*=\s*`(?:ct|pos|plan):/);
 
-  // init() must not call preloadDefaultMRIDatasets or preloadDefaultScouts
-  assert.doesNotMatch(simSrc, /preloadDefaultMRIDatasets/);
-  assert.doesNotMatch(simSrc, /preloadDefaultScouts/);
+  // activeWorklistUid assignments in RMGame.js only use mri_pos: or mri_plan: (or null)
+  const rmUidAssignments = [...rmGameSrc.matchAll(/this\.activeWorklistUid\s*=\s*([^;\n]+)/g)].map((m) => m[1].trim());
+  assert.ok(rmUidAssignments.length >= 4, 'RMGame.js must assign activeWorklistUid for pos/plan tracks');
+  for (const expr of rmUidAssignments) {
+    if (expr === 'null' || expr === 'item.uid') continue;
+    assert.match(expr, /^`(?:mri_pos|mri_plan):/, `Unexpected RMGame activeWorklistUid assignment: ${expr}`);
+  }
+  assert.doesNotMatch(tcGameSrc + rmGameSrc, /activeWorklistUid\s*=\s*`(?:ct|pos|plan):/);
+
+  // Zero preloadDefaultScouts / preloadDefaultMRIDatasets in TCGame & RMGame
+  assert.doesNotMatch(tcGameSrc, /preloadDefaultScouts/);
+  assert.doesNotMatch(rmGameSrc, /preloadDefaultMRIDatasets/);
 
   // Bound preload callbacks created once and reused cleanly
-  assert.match(simSrc, /this\._onMRIDatasetLoaded\s*=\s*\(/);
-  assert.match(simSrc, /this\._onCTScoutLoaded\s*=\s*\(/);
-  assert.match(simSrc, /preloadScoutForCase\(\s*this\.currentCase\.id\s*,\s*this\._onCTScoutLoaded\s*\)/);
-  assert.match(simSrc, /preloadMRIDatasetForAnatomy\(\s*targetAnat\s*,\s*this\._onMRIDatasetLoaded\s*\)/);
+  assert.match(tcGameSrc, /this\._onCTScoutLoaded\s*=\s*\(/);
+  assert.match(tcGameSrc, /preloadScoutForCase\(\s*this\.currentCase\.id\s*,\s*this\._onCTScoutLoaded\s*\)/);
+  assert.match(rmGameSrc, /this\._onMRIDatasetLoaded\s*=\s*\(/);
+  assert.match(rmGameSrc, /preloadMRIDatasetForAnatomy\(\s*targetAnat\s*,\s*this\._onMRIDatasetLoaded\s*\)/);
 
-  // resetMRIStateForCase includes HospitalRoom required defaults
+  // resetMRIStateForCase includes required defaults
   assert.equal(MRI_CASES.length, 14);
   const mriReset = resetMRIStateForCase(MRI_CASES[0]);
   assert.equal(mriReset.tablePosZ, 0);
@@ -423,10 +439,10 @@ test('preloadScoutForCase and preloadMRIDatasetForAnatomy are safe no-ops in Nod
 });
 
 // ---------------------------------------------------------------------------
-// 4. src/ui/icons.js
+// 4. shared/ui/icons.js
 // ---------------------------------------------------------------------------
 
-test('src/ui/icons.js exports icon() returning valid <svg> markup for key icons and "" for unknown names', () => {
+test('shared/ui/icons.js exports icon() returning valid <svg> markup for key icons and "" for unknown names', () => {
   const keyIcons = [
     'hospital', 'ct', 'mri', 'brain', 'clipboard', 'coat', 'plugins', 'help',
     'volumeOn', 'volumeOff', 'close', 'eye', 'upload', 'reset', 'check', 'shield',
@@ -457,7 +473,7 @@ test('src/ui/icons.js exports icon() returning valid <svg> markup for key icons 
 });
 
 // ---------------------------------------------------------------------------
-// 5. Zero purple-on-dark colors across CSS & MinimapPlugin.js
+// 5. Zero purple-on-dark colors across CSS & shared MinimapPlugin.js
 // ---------------------------------------------------------------------------
 
 test('Zero purple-on-dark hex or rgba colors exist in tokens.css, style.css, ui-plugins.css, or MinimapPlugin.js', () => {
@@ -468,7 +484,7 @@ test('Zero purple-on-dark hex or rgba colors exist in tokens.css, style.css, ui-
     'css/tokens.css',
     'css/style.css',
     'css/ui-plugins.css',
-    'src/ui/plugins/MinimapPlugin.js',
+    'shared/ui/plugins/MinimapPlugin.js',
   ];
 
   for (const file of targets) {
@@ -479,15 +495,13 @@ test('Zero purple-on-dark hex or rgba colors exist in tokens.css, style.css, ui-
 });
 
 // ---------------------------------------------------------------------------
-// 6. Tokens, CSS cascade, reduced-motion, DOM hooks, HTML metadata, Zero-CDN & asset budget
+// 6. Tokens, CSS cascade, reduced-motion, DOM hooks, HTML accessibility/Zero-CDN & asset budget
 // ---------------------------------------------------------------------------
 
-test('Design tokens, CSS cascade, reduced-motion, DOM hooks, HTML accessibility/Zero-CDN, and assets < 6.5 MB', () => {
+test('Design tokens, CSS cascade, reduced-motion, DOM hooks across Hub/TC/RM, Zero-CDN, assets < 6.5 MB, and zero package.json', () => {
   const tokensCss = readRepoFile('css/tokens.css');
   const styleCss = readRepoFile('css/style.css');
   const pluginsCss = readRepoFile('css/ui-plugins.css');
-  const html = readRepoFile('index.html');
-  const simHudSrc = readRepoFile('src/ui/SimHUD.js');
 
   // :root tokens exist and all var(--*) references resolve cleanly
   assert.match(tokensCss, /:root\s*\{/);
@@ -516,12 +530,6 @@ test('Design tokens, CSS cascade, reduced-motion, DOM hooks, HTML accessibility/
   // @media (prefers-reduced-motion: reduce) exists in css/style.css
   assert.match(styleCss, /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)/);
 
-  // CSS stylesheet link order in index.html
-  const idxTokens = html.indexOf('./css/tokens.css');
-  const idxStyle = html.indexOf('./css/style.css');
-  const idxPlugins = html.indexOf('./css/ui-plugins.css');
-  assert.ok(idxTokens >= 0 && idxStyle > idxTokens && idxPlugins > idxStyle, 'CSS link order must be tokens.css -> style.css -> ui-plugins.css');
-
   // CSS cascade check: style.css orders <=780px before <=520px; ui-plugins.css <=780px does NOT override HUD buttons/pills
   const idx780Style = styleCss.indexOf('@media (max-width: 780px)');
   const idx520Style = styleCss.indexOf('@media (max-width: 520px)');
@@ -530,33 +538,70 @@ test('Design tokens, CSS cascade, reduced-motion, DOM hooks, HTML accessibility/
   const plugins780Match = pluginsCss.match(/@media\s*\(\s*max-width:\s*780px\s*\)\s*\{([\s\S]*?)\n\}/);
   assert.ok(plugins780Match, 'ui-plugins.css should define @media (max-width: 780px)');
   assert.doesNotMatch(plugins780Match[1], /\.hud-right-group|\.hud-pill|\.hud-btn/, 'ui-plugins.css <=780px must not override .hud-right-group/.hud-pill/.hud-btn');
-
-  // Accessible viewport & meta description + Zero-CDN check in index.html
-  assert.match(html, /<meta\s+name="description"\s+content="[^"]+"/i);
-  const vpMatch = html.match(/<meta\s+name="viewport"\s+content="([^"]+)"/i);
-  assert.ok(vpMatch, 'index.html must include viewport meta');
-  assert.match(vpMatch[1], /width=device-width/);
-  assert.match(vpMatch[1], /initial-scale=1/);
-  assert.doesNotMatch(vpMatch[1], /maximum-scale=1|user-scalable=no/i);
-
-  const htmlWithoutSvgXmlns = html.replace(/http:\/\/www\.w3\.org\/2000\/svg/g, '');
-  assert.doesNotMatch(htmlWithoutSvgXmlns, /https?:\/\//i, 'index.html must not contain external CDN URLs');
   assert.doesNotMatch(tokensCss + styleCss + pluginsCss, /https?:\/\//i, 'CSS files must not reference external URLs');
-  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'package.json')), false, 'Zero-dependency repo must not introduce package.json');
 
-  // Preserved DOM hooks exist
-  const htmlAndHud = html + '\n' + simHudSrc;
-  for (const hook of [
-    'hud', 'serviceHubModal', 'orderModal', 'gantryPanel', 'consoleModal',
-    'resultsModal', 'helpModal', 'mriGantryPanel', 'mriResultsModal',
-    'mriConsoleModal', 'mriPlanResultsModal', 'ui-panel', 'btnHubOpenPlugins',
-    'btnOpenPlugins', 'hudRankPill', 'hubRankPill', 'hudMissionSteps', 'hudMriSteps',
-  ]) {
-    assert.ok(htmlAndHud.includes(hook), `Preserved DOM hook missing: ${hook}`);
+  // Verify HTML CSS link order, accessible viewport, meta description, and Zero-CDN across index.html, tc/index.html, rm/index.html
+  const htmlPages = [
+    { path: 'index.html', cssPrefix: './css/' },
+    { path: 'tc/index.html', cssPrefix: '../css/' },
+    { path: 'rm/index.html', cssPrefix: '../css/' },
+  ];
+  for (const page of htmlPages) {
+    const html = readRepoFile(page.path);
+    const idxTokens = html.indexOf(`${page.cssPrefix}tokens.css`);
+    const idxStyle = html.indexOf(`${page.cssPrefix}style.css`);
+    const idxPlugins = html.indexOf(`${page.cssPrefix}ui-plugins.css`);
+    assert.ok(
+      idxTokens >= 0 && idxStyle > idxTokens && idxPlugins > idxStyle,
+      `${page.path}: CSS link order must be tokens.css -> style.css -> ui-plugins.css`
+    );
+
+    assert.match(html, /<meta\s+name="description"\s+content="[^"]+"/i, `${page.path} must include meta description`);
+    const vpMatch = html.match(/<meta\s+name="viewport"\s+content="([^"]+)"/i);
+    assert.ok(vpMatch, `${page.path} must include viewport meta`);
+    assert.match(vpMatch[1], /width=device-width/);
+    assert.match(vpMatch[1], /initial-scale=1/);
+    assert.doesNotMatch(vpMatch[1], /maximum-scale=1|user-scalable=no/i);
+
+    const htmlWithoutSvgXmlns = html.replace(/http:\/\/www\.w3\.org\/2000\/svg/g, '');
+    assert.doesNotMatch(htmlWithoutSvgXmlns, /https?:\/\//i, `${page.path} must not contain external CDN URLs`);
   }
 
-  // assets/ total size < 6.5 MB
-  const assetsBytes = walkFiles(path.join(REPO_ROOT, 'assets'))
-    .reduce((sum, f) => sum + fs.statSync(f).size, 0);
-  assert.ok(assetsBytes < 6.5 * 1024 * 1024, `assets/ size ${assetsBytes} exceeds 6.5 MB`);
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, 'package.json')), false, 'Zero-dependency repo must not introduce package.json');
+
+  // Preserved DOM hooks across Hub, TC, and RM
+  const baseHudSrc = readRepoFile('shared/ui/BaseHUD.js');
+  const hubCombined = readRepoFile('index.html') + '\n' + readRepoFile('hub/src/HubApp.js');
+  const tcCombined = readRepoFile('tc/index.html') + '\n' + readRepoFile('tc/src/ui/TCHUD.js') + '\n' + baseHudSrc;
+  const rmCombined = readRepoFile('rm/index.html') + '\n' + readRepoFile('rm/src/ui/RMHUD.js') + '\n' + baseHudSrc;
+
+  for (const hook of [
+    'serviceHubModal', 'serviceHubTitle', 'hubProgressSummary', 'hubRankPill',
+    'hubWorklistTabs', 'hubWorklistList', 'btnHubAttendNext', 'btnHubEnterTC',
+    'btnHubEnterRM', 'btnHubEnterRX', 'helpModal', 'ui-panel',
+  ]) {
+    assert.ok(hubCombined.includes(hook), `Hub DOM hook missing: ${hook}`);
+  }
+
+  for (const hook of [
+    'hud', 'orderModal', 'gantryPanel', 'consoleModal', 'resultsModal', 'helpModal',
+    'ui-panel', 'btnOpenPlugins', 'hudRankPill', 'hudMissionSteps', 'btnBackToHospital', 'btnRisShiftNext',
+  ]) {
+    assert.ok(tcCombined.includes(hook), `TC DOM hook missing: ${hook}`);
+  }
+
+  for (const hook of [
+    'hud', 'mriGantryPanel', 'mriResultsModal', 'mriConsoleModal', 'mriPlanResultsModal',
+    'helpModal', 'ui-panel', 'btnOpenPlugins', 'hudRankPill', 'hudMriSteps',
+    'btnBackToHospital', 'btnMriResRisShift', 'btnMriPlanResRisShift',
+  ]) {
+    assert.ok(rmCombined.includes(hook), `RM DOM hook missing: ${hook}`);
+  }
+
+  // Combined assets budget (tc/assets + rm/assets + assets/ATTRIBUTION.md) < 6.5 MB
+  const tcBytes = walkFiles(path.join(REPO_ROOT, 'tc', 'assets')).reduce((sum, f) => sum + fs.statSync(f).size, 0);
+  const rmBytes = walkFiles(path.join(REPO_ROOT, 'rm', 'assets')).reduce((sum, f) => sum + fs.statSync(f).size, 0);
+  const attribBytes = fs.statSync(path.join(REPO_ROOT, 'assets', 'ATTRIBUTION.md')).size;
+  const totalAssetBytes = tcBytes + rmBytes + attribBytes;
+  assert.ok(totalAssetBytes < 6.5 * 1024 * 1024, `Combined assets size ${totalAssetBytes} exceeds 6.5 MB`);
 });

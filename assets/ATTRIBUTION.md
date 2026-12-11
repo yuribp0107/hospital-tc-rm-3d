@@ -1,8 +1,8 @@
-# Atribución de Bases de Datos Médicas Abiertas
+# Atribución de Bases de Datos Médicas y Recursos 3D
 
-Todas las imágenes diagnósticas incluidas en `assets/` provienen de bases de datos médicas de acceso abierto y han sido preprocesadas en resolución web y orientación radiológica estándar (**RAS**: derecha del paciente a la izquierda del visor, anterior arriba en cortes axiales; nariz hacia la izquierda y vértex arriba en sagital).
+Todas las imágenes diagnósticas incluidas en `rm/assets/` y `tc/assets/` provienen de bases de datos médicas de acceso abierto y han sido preprocesadas en resolución web y orientación radiológica estándar (**RAS**: derecha del paciente a la izquierda del visor, anterior arriba en cortes axiales; nariz hacia la izquierda y vértex arriba en sagital). Los modelos 3D y manifiestos anatómicos de `rx/assets/` provienen del proyecto hermano `xray-positioning-sim-3d`.
 
-## Resonancia Magnética 3.0T (`assets/mri/`)
+## Resonancia Magnética 3.0T (`rm/assets/`)
 
 | Archivo | Fuente / Base de datos | Contribución / Uso en el simulador | Licencia | Autor / Proyecto | URL de referencia |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -27,7 +27,7 @@ Todas las imágenes diagnósticas incluidas en `assets/` provienen de bases de d
 
 ---
 
-## Tomografía Computarizada — Cortes Axiales (`assets/ct/`)
+## Tomografía Computarizada — Cortes Axiales (`tc/assets/ct/`)
 
 | Archivo | Caso clínico | Fuente / Base de datos | Licencia | Autor / Proyecto | URL de referencia |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -44,7 +44,7 @@ Todas las imágenes diagnósticas incluidas en `assets/` provienen de bases de d
 
 ---
 
-## Topogramas / Scouts TC (`assets/scouts/`)
+## Topogramas / Scouts TC (`tc/assets/scouts/`)
 
 | Archivos | Caso clínico | Fuente / Base de datos | Licencia | URL de referencia |
 | :--- | :--- | :--- | :--- | :--- |
@@ -53,3 +53,16 @@ Todas las imágenes diagnósticas incluidas en `assets/` provienen de bases de d
 | `abdomen_lat.jpg`, `abdomen_ap.jpg`, `angio_aorta_lat.jpg`, `angio_aorta_ap.jpg`, `urotac_lat.jpg`, `urotac_ap.jpg`, `bariatrico_lat.jpg`, `bariatrico_ap.jpg` | `abdomen`, `angio_aorta`, `urotac`, `bariatrico` | Radiografía digital reconstruida (DRR) desde `CT_Abdo` (3D Slicer) | 3D Slicer Open Data | https://github.com/niivue/niivue-demo-images |
 | `cervical_lat.jpg`, `cervical_ap.jpg` | `cervical` | Wikimedia Commons — *X-ray of the cervical spine of a 20 year old male* (Lateral & AP) | Dominio público | https://commons.wikimedia.org/wiki/File:X-ray_of_the_cervical_spine_of_a_20_year_old_male_-_lateral.jpg |
 | `rodilla_lat.jpg`, `rodilla_ap.jpg` | `rodilla` | Wikimedia Commons — *X-ray of a normal knee by lateral/AP projection* | CC0 1.0 | https://commons.wikimedia.org/wiki/File:X-ray_of_a_normal_knee_by_lateral_projection.jpg |
+
+---
+
+## Sala de Rayos X 3D (`rx/assets/` y `rx/draco/`)
+
+Los activos geométricos y manifiestos de la Sala de Rayos X 3D se generan de forma procedural mediante el pipeline de Blender (`pipeline/blender/build_anatomy.py`) en el proyecto hermano `xray-positioning-sim-3d` y se sincronizan como compilación estática autocontenida hacia `rx/`.
+
+| Archivo | Fuente / Origen | Contribución / Uso en el simulador | Licencia | Autor / Proyecto |
+| :--- | :--- | :--- | :--- | :--- |
+| `rx/assets/patient_rig.glb` | Generado proceduralmente en Blender `bpy` (`xray-positioning-sim-3d`, compresión Draco) | Malla anatómica articulada bicapa (tejido blando `Skin_*`, cortical ósea `Bone_Cortical_*` y canal medular `Bone_Medullary_*`) con 3 poses NLA (`neutral`, `ap_humerus`, `lat_humerus_internal`) para DRR Beer-Lambert en tiempo real | Abierto educativo (`xray-positioning-sim-3d`) | `yuribp0107/xray-positioning-sim-3d` |
+| `rx/assets/room_bucky_tube.glb` | Generado proceduralmente en Blender `bpy` (`xray-positioning-sim-3d`, compresión Draco) | Sala radiográfica 3D con estativo mural (Wall Bucky `Z=-0.50 m`), rieles de techo, columna telescópica y conjunto tubo-colimador | Abierto educativo (`xray-positioning-sim-3d`) | `yuribp0107/xray-positioning-sim-3d` |
+| `rx/assets/landmarks_manifest.json` | Exportado y verificado por `verify_landmarks.py` (`xray-positioning-sim-3d`) | Coordenadas 3D de 11 hitos anatómicos del húmero derecho (`R_HumeralHead_Superior`..`R_Olecranon`) en coordenadas Three.js Y-up por pose para evaluación geométrica | Abierto educativo (`xray-positioning-sim-3d`) | `yuribp0107/xray-positioning-sim-3d` |
+| `rx/draco/*` | Google Draco WASM/JS decoders empaquetados offline (`draco_decoder.js`, `draco_decoder.wasm`, `draco_wasm_wrapper.js`) | Decodificación local de mallas `.glb` sin peticiones a CDN externos | Apache 2.0 | Google Draco / `xray-positioning-sim-3d` |

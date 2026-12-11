@@ -23,7 +23,7 @@ import {
   hasCustomMRIPlaneImage,
   clearCustomMRIPlaneImage,
   clearAllCustomMRIPlaneImages,
-} from '../src/sim/MRIPlannerRenderer.js';
+} from '../rm/src/sim/MRIPlannerRenderer.js';
 
 const MOCK_CANVAS = { width: 248, height: 248 };
 

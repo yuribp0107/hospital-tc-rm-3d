@@ -13,11 +13,11 @@ import {
   evaluateCTCoach,
   evaluateMRICoach,
   computeRankProgress,
-} from '../src/ui/uiPluginMath.js';
-import { UIPluginManager } from '../src/ui/UIPluginManager.js';
-import { Save, RANKS } from '../src/core/Save.js';
-import { CT_CASES } from '../src/sim/CTCases.js';
-import { MRI_CASES } from '../src/sim/MRICases.js';
+} from '../shared/ui/uiPluginMath.js';
+import { UIPluginManager } from '../shared/ui/UIPluginManager.js';
+import { Save, RANKS } from '../shared/core/Save.js';
+import { CT_CASES } from '../tc/src/sim/CTCases.js';
+import { MRI_CASES } from '../rm/src/sim/MRICases.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -42,7 +42,7 @@ function createMemoryStorage(initial = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 1. src/ui/uiPluginMath.js
+// 1. shared/ui/uiPluginMath.js
 // ---------------------------------------------------------------------------
 
 test('projectWorldToMinimap maps corners, wings, and clamps out-of-bounds coordinates', () => {
@@ -310,7 +310,7 @@ test('computeRankProgress handles 0 XP, mid-tier progressPct, and max-rank XP', 
 });
 
 // ---------------------------------------------------------------------------
-// 2. src/ui/UIPluginManager.js
+// 2. shared/ui/UIPluginManager.js
 // ---------------------------------------------------------------------------
 
 test('UIPluginManager manages lifecycle, duplicate guard, filtering, and Save persistence', () => {
@@ -427,10 +427,10 @@ test('UIPluginManager manages lifecycle, duplicate guard, filtering, and Save pe
 });
 
 // ---------------------------------------------------------------------------
-// 3. src/core/Save.js
+// 3. shared/core/Save.js (Schema v2)
 // ---------------------------------------------------------------------------
 
-test('Save maintains legacy v1 backward compatibility with safe defaults', () => {
+test('Save maintains legacy v1 backward compatibility with v2 defaults', () => {
   const legacyV1 = {
     coins: 420,
     xp: 1850,
@@ -444,6 +444,7 @@ test('Save maintains legacy v1 backward compatibility with safe defaults', () =>
   });
 
   const save = new Save(storage);
+  assert.equal(save.data.schemaVersion, 2);
   assert.equal(save.data.coins, 420);
   assert.equal(save.data.xp, 1850);
   assert.deepEqual(save.data.completed, ['craneo']);
@@ -452,19 +453,24 @@ test('Save maintains legacy v1 backward compatibility with safe defaults', () =>
   assert.equal(save.data.shiftRuns, 2);
   assert.equal(save.getRank(), 'Residente');
 
-  // New fields receive clean defaults
+  // New v2 fields receive clean defaults
   assert.deepEqual(save.data.mriPosScores, {});
   assert.deepEqual(save.data.mriPosCompleted, []);
   assert.deepEqual(save.data.mriPlanScores, {});
   assert.deepEqual(save.data.mriPlanCompleted, []);
+  assert.deepEqual(save.data.rxScores, {});
+  assert.deepEqual(save.data.rxCompleted, []);
   assert.deepEqual(save.getPluginPrefs(), {
     cameraPreset: 'standard',
     lightingPreset: 'clinical_day',
     hudCompact: false,
+    difficulty: 'free',
+    labCoat: false,
+    muted: false,
   });
 });
 
-test('Save isolates MRI tracks from CT completed and sums all 43 cases cleanly', () => {
+test('Save isolates CT, MRI, and RX tracks and sums all 45 studies cleanly', () => {
   const storage = createMemoryStorage();
   const save = new Save(storage);
 
@@ -484,16 +490,21 @@ test('Save isolates MRI tracks from CT completed and sums all 43 cases cleanly',
   assert.equal(save.submitMRIResult('planificador', 'plan_01', 95, 3), true);
   assert.deepEqual(save.getMRIBest('planificador', 'plan_01'), { score: 95, stars: 3 });
 
+  // Submit RX result (must NOT touch CT data.completed!)
+  assert.equal(save.submitRXResult('humerus_ap', 930, 3, 93), true);
+  assert.deepEqual(save.getRXBest('humerus_ap'), { score: 930, stars: 3, pct: 93 });
+
   // Invalid track returns false and changes nothing
   assert.equal(save.submitMRIResult('invalid_track', 'x', 100, 3), false);
 
-  // Verify CT data.completed is untouched by MRI results
+  // Verify CT data.completed is untouched by MRI/RX results
   assert.deepEqual(save.data.completed, ['craneo', 'torax']);
   assert.equal(save.getCompletedCount(), 2);
   assert.equal(save.getBest('mri_01'), null);
   assert.equal(save.getBest('plan_01'), null);
+  assert.equal(save.getBest('humerus_ap'), null);
 
-  // Summary sums all 43 cases (10 CT + 14 PosiCoil + 19 Planificador)
+  // Summary sums all 45 studies (10 CT + 14 PosiCoil + 19 Planificador + 2 RX)
   const summary = save.getProgressSummary();
   assert.equal(summary.ctCompleted, 2);
   assert.equal(summary.ctTotal, 10);
@@ -501,15 +512,18 @@ test('Save isolates MRI tracks from CT completed and sums all 43 cases cleanly',
   assert.equal(summary.mriPosTotal, 14);
   assert.equal(summary.mriPlanCompleted, 1);
   assert.equal(summary.mriPlanTotal, 19);
-  assert.equal(summary.totalCompleted, 5);
-  assert.equal(summary.totalCases, 43);
-  assert.equal(summary.completionPct, Math.round((5 / 43) * 100));
+  assert.equal(summary.rxCompleted, 1);
+  assert.equal(summary.rxTotal, 2);
+  assert.equal(summary.totalCompleted, 6);
+  assert.equal(summary.totalCases, 45);
+  assert.equal(summary.completionPct, Math.round((6 / 45) * 100));
 
   // Reload from storage verifies persistence of all tracks
   const reloaded = new Save(storage);
   assert.deepEqual(reloaded.getProgressSummary(), summary);
   assert.deepEqual(reloaded.getMRIBest('posicoil', 'mri_01'), { score: 96, stars: 3 });
   assert.deepEqual(reloaded.getMRIBest('planificador', 'plan_01'), { score: 95, stars: 3 });
+  assert.deepEqual(reloaded.getRXBest('humerus_ap'), { score: 930, stars: 3, pct: 93 });
 });
 
 test('Save getPluginPrefs and setPluginPrefs round-trip cleanly and persist', () => {
@@ -520,6 +534,9 @@ test('Save getPluginPrefs and setPluginPrefs round-trip cleanly and persist', ()
     cameraPreset: 'wide',
     lightingPreset: 'night_shift',
     hudCompact: true,
+    difficulty: 'residente',
+    labCoat: true,
+    muted: true,
     unknownKey: 'ignored',
   });
 
@@ -527,6 +544,9 @@ test('Save getPluginPrefs and setPluginPrefs round-trip cleanly and persist', ()
     cameraPreset: 'wide',
     lightingPreset: 'night_shift',
     hudCompact: true,
+    difficulty: 'residente',
+    labCoat: true,
+    muted: true,
   });
 
   // Shallow copy protects internal state
@@ -539,6 +559,9 @@ test('Save getPluginPrefs and setPluginPrefs round-trip cleanly and persist', ()
     cameraPreset: 'wide',
     lightingPreset: 'night_shift',
     hudCompact: true,
+    difficulty: 'residente',
+    labCoat: true,
+    muted: true,
   });
 });
 

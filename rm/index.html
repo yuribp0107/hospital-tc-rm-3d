@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Simulador clínico 3D interactivo de Resonancia Magnética 3.0T (RM): posicionamiento PosiCoil 3D, bobinas RF, bioseguridad IEC 60601-2-33 y planificación triplanar.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#0d131f">
+  <title>Mundo RM 3.0T — Simulador Clínico 3D</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230d131f'/><circle cx='16' cy='16' r='10' fill='none' stroke='%23f59e0b' stroke-width='2.4'/><path d='M16 11v10M11 16h10' stroke='%23fef3c7' stroke-width='2.4' stroke-linecap='round'/></svg>">
+  <link rel="stylesheet" href="../css/tokens.css">
+  <link rel="stylesheet" href="../css/style.css">
+  <link rel="stylesheet" href="../css/ui-plugins.css">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "../vendor/three/three.module.js",
+      "three/addons/": "../vendor/three/addons/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="ui-root">
+    <div id="hud"></div>
+  </div>
+  <div id="loading">
+    <div class="loading-box">
+      <div class="loading-emblem" aria-hidden="true">
+        <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="8" y="10" width="32" height="24" rx="8" opacity="0.45"/>
+          <circle cx="24" cy="22" r="8"/>
+          <path d="M13 39h22M17 34v5M31 34v5"/>
+        </svg>
+      </div>
+      <div class="loading-title">Mundo RM 3.0T</div>
+      <div class="loading-sub">RESONANCIA MAGNÉTICA · ZONAS III Y IV</div>
+      <div class="loading-bar"><div class="loading-fill"></div></div>
+      <div class="loading-msg">Preparando imán superconductor 3.0T, bobinas RF y planificador triplanar…</div>
+    </div>
+  </div>
+  <script>
+    window.__mbError = function (msg) {
+      var l = document.getElementById('loading');
+      if (!l) return;
+      l.classList.remove('hidden', 'fade-out');
+      l.classList.add('error');
+      var m = l.querySelector('.loading-msg');
+      if (m) m.textContent = msg;
+    };
+    if (location.protocol === 'file:') {
+      window.addEventListener('DOMContentLoaded', function () {
+        window.__mbError('Abre el simulador con iniciar-simulador.bat (los navegadores bloquean módulos con doble clic).');
+      });
+    }
+    window.addEventListener('error', function (e) {
+      var l = document.getElementById('loading');
+      if (!l || l.classList.contains('hidden')) return;
+      window.__mbError('Error al cargar: ' + (e.message || 'revisa la consola (F12)'));
+    });
+  </script>
+  <script type="module" src="./src/main.js" onerror="__mbError('No se pudo cargar Mundo RM 3.0T (¿falta vendor/three?). Revisa la consola (F12).')"></script>
+</body>
+</html>

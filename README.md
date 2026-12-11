@@ -1,82 +1,135 @@
-# Hospital TC & RM 3.0T Bloques 🏥🧲
+# Hospital TC, RM 3.0T & Rayos X 3D — Servicio de Imagenología (RIS) 🏥🧲🦴
 
-Simulador clínico 3D estilo **Roblox** para entrenar posicionamiento anatómico, planificación geométrica, parámetros técnicos y bioseguridad en **Tomografía Computarizada (TC)** y **Resonancia Magnética 3.0T (RM)** directamente en el navegador (Three.js r170, JavaScript ES Modules puro, sin dependencias externas ni bundlers).
+Simulador clínico 3D modular para entrenar posicionamiento anatómico, planificación geométrica, parámetros técnicos, bioseguridad y dosimetría ALARA en **Tomografía Computarizada (TC)**, **Resonancia Magnética 3.0T (RM)** y **Radiología Convencional (Rayos X 3D)** directamente en el navegador.
+
+El repositorio principal es **cero dependencias externas y cero bundlers** (ES Modules nativos + Three.js vendoreado en `vendor/three/`, sin `package.json` ni peticiones a CDN).
+
+---
+
+## Arquitectura Modular
+
+El proyecto está organizado en un **RIS Hub ligero HTML/CSS**, un **núcleo compartido (`shared/`)** y **tres alas clínicas aisladas (`tc/`, `rm/`, `rx/`)**, preservando además las versiones standalone legadas en `mri/`:
+
+```text
+hospital-tc-rm-3d/
+├── index.html                  # Portada ligera RIS (HTML/CSS, 0 WebGL/Three.js) + redirecciones ?ala=/?caso=
+├── hub/
+│   └── src/HubApp.js           # Controlador RIS Hub: cola de 45 estudios, filtros, dificultad, Save v2 y Bitácora
+├── shared/                     # Núcleo compartido (sin importar tc/, rm/, rx/ ni hub/)
+│   ├── core/                   # constants.js, Save.js (Schema v2), Audio.js, CameraController.js, Input.js, Physics.js, TouchControls.js
+│   ├── character/              # BlockCharacter.js, CharacterTextures.js, PlayerController.js
+│   ├── world/                  # builders.js, VoxelPatient.js, RoomBase.js
+│   ├── worklist/               # CatalogManifest.js (45 estudios), ServiceWorklist.js (cola intercalada + URLs)
+│   ├── ui/                     # BaseHUD.js, icons.js, UIPluginManager.js, uiPluginMath.js + plugins/
+│   └── sim/                    # BaseSimApp.js (WebGLRenderer, bucle RAF, plugins, flujo RIS)
+├── tc/                         # Ala aislada de Tomografía Computarizada (10 casos)
+│   ├── index.html
+│   ├── assets/                 # ct/ (10 axiales reales) y scouts/ (18 topogramas/DRR)
+│   └── src/                    # main.js, sim/{CTCases,CTEvaluator,CTDatasets,ScoutRenderer,TCGame}, ui/TCHUD, world/{CTScanner,TCRoom}
+├── rm/                         # Ala aislada de Resonancia Magnética 3.0T (33 casos)
+│   ├── index.html
+│   ├── assets/                 # 39 pilas triplanares de 21 cortes + 3 atlas de resultados
+│   └── src/                    # main.js, sim/{MRICases,MRIDatasets,MRIPlannerRenderer,RMGame}, ui/RMHUD, world/{MRIScanner,RMRoom}
+├── rx/                         # Sala de Rayos X 3D (2 proyecciones, compilación estática desde xray-positioning-sim-3d)
+│   ├── index.html
+│   ├── assets/                 # patient_rig.glb, room_bucky_tube.glb, landmarks_manifest.json + bundle JS/CSS
+│   └── draco/                  # Decodificadores Draco offline
+├── mri/                        # Preservación de módulos standalone originales
+│   ├── posicoil/index.html
+│   └── planificador/index.html
+├── css/                        # tokens.css -> style.css -> ui-plugins.css
+├── vendor/three/               # Three.js r170 offline
+├── assets/ATTRIBUTION.md       # Atribución abierta de bases médicas TC/RM y activos 3D RX
+└── tests/                      # Suite de pruebas unitarias, regresiones y fronteras (node --test)
+```
 
 ---
 
 ## Cómo iniciar en local
 
-1. Haz **doble clic en `iniciar-simulador.bat`** (o ejecuta `python -m http.server 8081 --bind 0.0.0.0`).
+1. Haz **doble clic en `iniciar-simulador.bat`** (o ejecuta `python3 -m http.server 8081 --bind 0.0.0.0`).
 2. Abre tu navegador en `http://localhost:8081`.
-3. Accesos directos por URL:
-   - Ala TC por caso: `?caso=1..10` o `?caso=craneo|torax|abdomen|cervical|senos|rodilla|pediatrico|angio_aorta|urotac|bariatrico`
-   - Modo de guardia TC: `?modo=free|residente|urgencia` (ej. `?caso=torax&modo=residente`)
-   - Entrar directo a un ala: `?ala=tc`, `?ala=rm` o `?ala=rx` (`./rx/index.html?lang=es&from=hospital`)
+3. Redirecciones compatibles hacia atrás por URL desde `index.html`:
+   - **Ala TC directa:** `?ala=tc` o `?caso=1..10` o `?caso=craneo|torax|abdomen|cervical|senos|rodilla|pediatrico|angio_aorta|urotac|bariatrico` (redirige a `tc/index.html?...&from=hospital`).
+   - **Modo de guardia TC:** `?caso=torax&modo=free|residente|urgencia` (o `?ala=tc&modo=residente`).
+   - **Ala RM 3.0T directa:** `?ala=rm` (o `?ala=rm&step=1&caso=mri_04`, `?ala=rm&step=2&caso=plan_08`, redirige a `rm/index.html?...&from=hospital`).
+   - **Sala Rayos X 3D directa:** `?ala=rx` (o `?ala=rx&proj=humerus_ap`, redirige a `rx/index.html?lang=es&from=hospital`).
+   - **Modo turno RIS:** añade `&risShift=1` para encadenar pacientes entre especialidades mediante el botón **Siguiente turno RIS →**.
 
 > No abras `index.html` con doble clic (`file://`), porque los navegadores bloquean los módulos ES sin un servidor HTTP o GitHub Pages.
 
 ---
 
-## Servicio de Imagenología (RIS Hub) — 43 Estudios Clínicos
+## Servicio de Imagenología (RIS Hub) — 45 Estudios Clínicos
 
-Al iniciar, el simulador abre el **Sistema de Información Radiológica (RIS)** sobre la escena 3D orbital unificando **43 estudios reales** (`10 TC + 14 PosiCoil 3D RM + 19 Planificador RM`):
+Al abrir `index.html`, el módulo ligero `hub/src/HubApp.js` inicia el **Sistema de Información Radiológica (RIS)** sin cargar WebGL ni Three.js, unificando **45 estudios reales** (`10 TC + 14 PosiCoil RM + 19 Planificador RM + 2 Rayos X`):
 
-- **Cola de trabajo RIS intercalada:** alterna pacientes de TC y RM 3.0T con botón **▶ Atender Siguiente Paciente** y filtros por modalidad (**Todos**, **Pendientes**, **TC**, **RM 3.0T**, **PosiCoil RM**, **Planificador RM**).
-- **Acceso libre por mundo:** entra directamente a **Mundo TC**, **Mundo RM 3.0T** o **Sala Rayos X 3D**, o vuelve en cualquier momento con **`🏥 Servicio`** (o **`← Hospital`** desde Rayos X) desde el HUD superior.
-- **Bitácora Clínica (43 casos) y Plugins UI:** seguimiento unificado por track (`TC`, `RM PosiCoil`, `RM Planificador`), rangos por XP, rachas de guardia, minimapa 2D con waypoint dinámico, coach clínico y exportación de reporte `.json`.
+- **Núcleo compartido `shared/`:**
+  - **`Save.js` (Schema v2, clave `simuladorTcRoblox.v1`):** conserva retrocompatibilidad estricta con payloads `v1` y agrega persistencia de Rayos X (`rxScores`, `rxCompleted`) y preferencias unificadas (`cameraPreset`, `lightingPreset`, `hudCompact`, `difficulty`, `labCoat`, `muted`).
+  - **`CatalogManifest.js` & `ServiceWorklist.js`:** catálogo ligero (~19 KB, sin Three.js ni rutas de imagen) con paridad 1:1 de los 45 estudios, cola intercalada determinística y generación de rutas (`buildWorklistEntryUrl`).
+  - **`RoomBase.js`, `BaseSimApp.js` & `BaseHUD.js`:** base 3D común, ciclo de render, entrada/cámara/audio, navegación **`← Hospital`** y encadenamiento RIS.
+  - **Plugins UI (`shared/ui/plugins/`):** `MinimapPlugin` (plano 2D por ala activa `tc`/`rm`), `QuickControlsPlugin`, `ClinicalCoachPlugin` y `ProgressTrackerPlugin` (Bitácora Clínica de 45 casos en 4 pestañas con exportación `.json`).
+- **Cola de trabajo RIS intercalada:** botón **▶ Atender Siguiente Paciente** (`&risShift=1`) y filtros por pista (**Todos**, **TC**, **PosiCoil RM**, **Planificador RM**, **Rayos X**, **Pendientes**).
+- **Sincronización automática al volver:** escucha eventos `pageshow` y `storage` para refrescar XP, monedas, rango y progreso al regresar desde `tc/`, `rm/` o `rx/`.
 
 ---
 
-## Ala de Tomografía Computarizada (TC) — 10 Casos
+## Ala de Tomografía Computarizada (`tc/`) — 10 Casos
+
+Entrada aislada en `tc/index.html` con sus propios activos en `tc/assets/ct/` y `tc/assets/scouts/`:
 
 - **Recepción / Casillero (`E`):** 10 protocolos (`craneo`, `torax`, `abdomen`, `cervical`, `senos`, `rodilla`, `pediatrico`, `angio_aorta`, `urotac`, `bariatrico`), modos **Práctica Libre**, **Guardia Residente** y **Guardia Urgencia**, y cambio de **🥼 Bata**.
 - **Sala del Escáner TC (`E`):** Orientación (`HFS`, `FFS`, `HFP`), brazos, cabezal/cojín rodillas, altura `Y`, mesa `Z`, `Tilt`, láseres 3D, transparencia del gantry y somatotipos reales (incl. pediátrico y bariátrico con vía IV).
 - **Sala de Consola TC (`E`):**
-  - Topogramas **LAT** y **AP** basados en imágenes/DRR reales sincronizados ortogonalmente (ejes `AP/PA` y `Izq/Der` independientes, `Z`, `DFOV` y `SFOV` vinculados en tiempo real + línea de referencia cruzada).
+  - Topogramas **LAT** y **AP** basados en imágenes/DRR reales cargados bajo demanda por caso (`preloadScoutForCase`), sincronizados ortogonalmente (ejes `AP/PA` e `Izq/Der` independientes, `Z`, `DFOV` y `SFOV` vinculados en tiempo real + línea de referencia cruzada).
   - Filtro **SFOV (`S 240`, `M 320`, `L 400`, `LL 500`)**, **kV**, **mAs**, **Pitch**, **Inyector Dual IV**, telemetría **CTDIvol / DLP / mSv / ALARA** y reconstrucción axial comparativa sobre cortes TC reales.
 
 ---
 
-## Ala de Resonancia Magnética 3.0T (Zonas III y IV) — 33 Casos
+## Ala de Resonancia Magnética 3.0T (`rm/`) — 33 Casos
 
-Camina por el corredor Este siguiendo las guías o entra desde el **RIS Hub** / botón **`🧲 Ala RM 3.0T`** (`?ala=rm`):
+Entrada aislada en `rm/index.html` (Zonas III y IV) con sus activos triplanares en `rm/assets/`:
 
-- **Zona IV — PosiCoil 3D nativo (`E` junto al imán 3.0T o paso `🧲 1. PosiCoil 3D`):**
+- **Zona IV — PosiCoil 3D (`E` junto al imán 3.0T o paso `🧲 1. PosiCoil 3D`):**
   - **14 casos clínicos:** Encéfalo ACV, Rodilla Derecha, Tórax/Cardíaca, Hombro Izquierdo Fat-Sat, Muñeca Hombro Rígido, Entero-RM Claustrofobia, Columna Cervical 3.0T Politrauma, Artro-RM Muñeca Superman Prono, Columna Lumbar (L4–L5), Cadera Bilateral (NAVO), Abdomen Superior / Colangio-RM (MRCP), Tobillo y Pie Derecho, Próstata Multiparamétrica 3.0T (PI-RADS v2.1) y Mama Bilateral Prono.
   - **6 antenas RF 3D activas (+ sin antena) con lateralidad/configuración:** `Head/Neck 64ch`, `Body 18 Matrix`, `Spine 32 Matrix`, `Shoulder 16ch`, `Hand/Wrist 16ch` y `Tx/Rx Knee & Ankle 15ch`.
   - Entrada `HF/FF`, decúbito `Supino/Prono`, brazos `Abajo/Superman`, **bioseguridad RF IEC 60601-2-33** (almohadillas aislantes anti-bucle RF visibles en 3D + protección auditiva), centrado láser `Z`, lateral isocentro $B_0$ en `X`, transferencia al isocentro y vista previa de referencia RM real vinculada al caso del Planificador.
-- **Zona III — Planificador Triplanar RM 3.0T nativo (`E` en consola RM o paso `🧠 2. Planificador RM 3.0T`):**
-  - **19 casos clínicos distribuidos en 13 anatomías reales:** Encéfalo (7 protocolos: AC-PC, Hipocampos, Línea Media, Silla Turca/Hipófisis, CAI, ACV Hiperagudo y Órbitas), Rodilla (LCA), Columna Cervical, Hombro (Supraespinoso), Abdomen/Pelvis, Cardio-RM (4 Cámaras), Muñeca/Carpo, Columna Lumbar, Cadera Bilateral, Abdomen Superior/Hígado (MRCP), Tobillo/Retropié, Próstata (PI-RADS v2.1) y Mama Bilateral.
-  - Vistas **Sagital**, **Coronal** y **Axial** con localizadores reales de 21 cortes (scroll de cortes y ajuste Window/Level), bloque triplanar sincronizado en 3D con rotación angular, referencias guía anatómicas, control de `FOV Frec / FOV Fase` (detección de aliasing), grosor, gap y comparativa `ADQUIRIDO` vs `IDEAL` (`T1 SE`, `T2 TSE`, `FLAIR`, `STIR`) sobre atlas reales de resultado.
+- **Zona III — Planificador Triplanar RM 3.0T (`E` en consola RM o paso `🧠 2. Planificador RM 3.0T`):**
+  - **19 casos clínicos distribuidos en 13 anatomías reales:** Encéfalo (7 protocolos), Rodilla (LCA), Columna Cervical, Hombro (Supraespinoso), Abdomen/Pelvis, Cardio-RM (4 Cámaras), Muñeca/Carpo, Columna Lumbar, Cadera Bilateral, Abdomen Superior/Hígado (MRCP), Tobillo/Retropié, Próstata (PI-RADS v2.1) y Mama Bilateral.
+  - Vistas **Sagital**, **Coronal** y **Axial** con localizadores reales de 21 cortes cargados por anatomía (`preloadMRIDatasetForAnatomy`), scroll de cortes, Window/Level, bloque triplanar sincronizado en 3D con rotación angular, control de `FOV Frec / FOV Fase` (detección de aliasing) y comparativa `ADQUIRIDO` vs `IDEAL` (`T1 SE`, `T2 TSE`, `FLAIR`, `STIR`).
+- **Módulos standalone legados (`mri/`):** se conservan intactos `mri/posicoil/index.html` y `mri/planificador/index.html` como versiones independientes de referencia.
 
 ---
 
-## Sala de Rayos X 3D (`rx/` / `?ala=rx`)
+## Sala de Rayos X 3D (`rx/`) — 2 Proyecciones
 
-Accede desde la tarjeta **Entrar a Sala Rayos X 3D** en el **RIS Hub** o directamente vía `?ala=rx` (`./rx/index.html?lang=es&from=hospital`):
+Sincronizada desde el proyecto hermano `xray-positioning-sim-3d` (`scripts/sync-to-hospital.mjs`) hacia `rx/index.html`, `rx/assets/` y `rx/draco/`:
 
-- **Posicionamiento 3D de Húmero Derecho (AP y Lateral):** ajuste anatómico del paciente, rotación humeral, colimación y centrado del tubo/receptor sobre escena 3D (`rx/assets/patient_rig.glb`, `rx/assets/room_bucky_tube.glb`, `rx/assets/landmarks_manifest.json`).
-- **Adquisición DRR Beer-Lambert en tiempo real:** disparo radiográfico sobre `WebGL2 float16`, ajuste Window/Level (`WW/WL`), evaluación geométrica y retorno directo al RIS Hub con **`← Hospital`**.
+- **Proyecciones integradas:** **Rx Húmero Derecho AP (`humerus_ap`)** y **Rx Húmero Derecho Lateral (`humerus_lat`)**.
+- **Posicionamiento 3D y DRR Beer-Lambert en tiempo real:** ajuste anatómico del paciente (`patient_rig.glb`), sala Wall Bucky (`room_bucky_tube.glb`), colimación, marcador plomado `R`/`L`, disparo radiográfico sobre `WebGL2 float16`, visor `WW/WL` y evaluación geométrica con 11 hitos (`landmarks_manifest.json`).
+- **Persistencia y retorno al RIS:** guarda resultados en `simuladorTcRoblox.v1` (`rxScores`, `rxCompleted`, `coins`, `xp`, `schemaVersion: 2`), permite cambiar de proyección sin recargar WebGL y volver al RIS Hub mediante **`← Hospital (RIS)`**.
+
+---
+
+## Verificación y Pruebas
+
+Sin instalar paquetes externos (Node.js ≥ 20):
+
+```bash
+# 1. Validación de sintaxis de todos los módulos ES
+find hub shared tc rm tests -type f \( -name '*.js' -o -name '*.mjs' \) -exec node --check {} +
+
+# 2. Suite completa de pruebas unitarias, datasets, regresiones y fronteras de arquitectura
+node --test tests/*.test.mjs
+```
 
 ---
 
 ## Trabajo Remoto con Git y GitHub
 
-Para trabajar desde cualquier otra PC (casa, oficina o portátil):
-
 ```bash
-# 1. Clonar el repositorio en otro equipo (solo la primera vez)
 git clone https://github.com/<tu-usuario>/hospital-tc-rm-3d.git
 cd hospital-tc-rm-3d
-
-# 2. Traer los últimos cambios antes de empezar a editar
 git pull origin main
-
-# 3. Subir tus cambios después de editar
 git status
-git add .
-git commit -m "Describe tu cambio"
-git push origin main
 ```
-
-También puedes editar y probar directo en la nube desde cualquier navegador abriendo el repositorio en **GitHub Codespaces** (tecla `.` o botón **Code → Codespaces**).

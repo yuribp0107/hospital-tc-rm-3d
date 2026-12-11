@@ -6,14 +6,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CT_CASES, resetStateForCase } from '../src/sim/CTCases.js';
+import { CT_CASES, resetStateForCase } from '../tc/src/sim/CTCases.js';
 import {
   getScoutMaxOffsetMm,
   clampScoutOffsetMm,
   getScoutBoxGeometry,
   hitTestScout,
   applyScoutDrag,
-} from '../src/sim/ScoutRenderer.js';
+} from '../tc/src/sim/ScoutRenderer.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -200,13 +200,13 @@ test('SFOV boundary clamping works independently on X and Y across all SFOV opti
   assert.ok(latTight.x2 <= latTight.W * 0.5 + latTight.sfovHalfW + 0.01);
 });
 
-test('SimulatorGame uses SFOV clampScoutOffsetMm (no ±120 hardcode) and SimHUD exposes X/Y readouts & nudges', () => {
-  const simSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'sim', 'SimulatorGame.js'), 'utf8');
-  assert.ok(simSrc.includes('clampScoutOffsetMm'), 'SimulatorGame.js must use clampScoutOffsetMm');
+test('TCGame uses SFOV clampScoutOffsetMm (no ±120 hardcode) and TCHUD exposes X/Y readouts & nudges', () => {
+  const simSrc = fs.readFileSync(path.join(REPO_ROOT, 'tc', 'src', 'sim', 'TCGame.js'), 'utf8');
+  assert.ok(simSrc.includes('clampScoutOffsetMm'), 'TCGame.js must use clampScoutOffsetMm');
   assert.equal(/fovCenter[XY]Mm\s*=\s*Math\.max\(-120/.test(simSrc), false, 'Must not hardcode ±120 cap on fovCenterXMm/YMm');
   assert.ok(simSrc.includes("patch.nudge === 'centerX'") && simSrc.includes("patch.nudge === 'centerY'"));
 
-  const hudSrc = fs.readFileSync(path.join(REPO_ROOT, 'src', 'ui', 'SimHUD.js'), 'utf8');
+  const hudSrc = fs.readFileSync(path.join(REPO_ROOT, 'tc', 'src', 'ui', 'TCHUD.js'), 'utf8');
   assert.ok(hudSrc.includes('id="valCenterXMm"') && hudSrc.includes('id="valCenterYMm"'));
   assert.ok(hudSrc.includes('data-nudge="centerX"') && hudSrc.includes('data-nudge="centerY"'));
   assert.ok(hudSrc.includes('X (AP · R/L)') && hudSrc.includes('Y (LAT · A/P)'));

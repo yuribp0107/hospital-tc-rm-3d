@@ -2228,6 +2228,81 @@
 /* ==========================================================================
    10. Servicio de Imagenología (RIS Hub)
    ========================================================================== */
+html:has(body.hub-standalone-page) {
+  height: auto;
+  min-height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  touch-action: auto;
+}
+
+body.hub-standalone-page {
+  height: auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  touch-action: auto;
+  background:
+    radial-gradient(circle at 14% 10%, var(--accent-ct-soft), transparent 44%),
+    radial-gradient(circle at 86% 12%, var(--accent-rm-soft), transparent 42%),
+    radial-gradient(circle at 50% 92%, var(--accent-teal-soft), transparent 46%),
+    var(--bg-canvas);
+}
+
+body.hub-standalone-page #ui-root {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+body.hub-standalone-page .service-hub-backdrop {
+  position: relative;
+  inset: auto;
+  flex: 1 0 auto;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: transparent;
+  backdrop-filter: none;
+  padding: 20px 18px 28px;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+body.hub-standalone-page .service-hub-card {
+  width: min(1140px, 100%);
+  max-width: 1140px;
+  max-height: none;
+  overflow: visible;
+  padding: 22px 24px;
+  gap: 16px;
+  margin: 0 auto;
+}
+
+body.hub-standalone-page .service-hub-body {
+  overflow: visible;
+  padding-right: 0;
+  gap: 16px;
+}
+
+body.hub-standalone-page .hub-worklist-list {
+  max-height: none;
+  overflow: visible;
+  padding-right: 0;
+  gap: 6px;
+}
+
+body.hub-standalone-page .hud-toast {
+  position: fixed;
+  top: 18px;
+}
+
 body.in-service-hub #touch-controls {
   display: none !important;
 }
@@ -2305,6 +2380,14 @@ body.in-service-hub #touch-controls {
   box-shadow: var(--specular-top);
 }
 
+.hub-next-card.is-rm {
+  border-left-color: var(--accent-rm);
+}
+
+.hub-next-card.is-rx {
+  border-left-color: var(--accent-teal);
+}
+
 .hub-next-top {
   display: flex;
   flex-wrap: wrap;
@@ -2333,6 +2416,12 @@ body.in-service-hub #touch-controls {
   color: var(--accent-rm-fg);
 }
 
+.hub-world-badge.rx {
+  background: var(--accent-teal-soft);
+  border: 1px solid var(--accent-teal-border);
+  color: var(--accent-teal-fg);
+}
+
 .hub-subtype-tag {
   font-size: 11px;
   font-weight: 700;
@@ -2348,6 +2437,14 @@ body.in-service-hub #touch-controls {
   letter-spacing: 0.08em;
   color: var(--accent-ct);
   margin-top: 2px;
+}
+
+.hub-next-card.is-rm .hub-next-kicker {
+  color: var(--accent-rm);
+}
+
+.hub-next-card.is-rx .hub-next-kicker {
+  color: var(--accent-teal);
 }
 
 .hub-next-card h2 {
@@ -2383,6 +2480,21 @@ body.in-service-hub #touch-controls {
   width: 100%;
   font-size: 14px;
   padding: 10px 14px;
+}
+
+.btn-rx-action {
+  background: linear-gradient(135deg, var(--accent-teal), var(--status-ok-strong));
+  border-color: var(--accent-teal-border);
+  color: var(--text-on-accent);
+}
+
+.btn-rx-action:hover {
+  filter: brightness(1.08);
+}
+
+.btn-rx-action:active {
+  transform: translateY(1px);
+  filter: brightness(0.96);
 }
 
 .hub-side-col {
@@ -2634,6 +2746,32 @@ a.hub-world-card:focus-visible {
   color: var(--accent-ct-fg);
 }
 
+.hub-tab.is-rm:hover,
+.hub-tab[data-hub-filter="posicoil"]:hover,
+.hub-tab[data-hub-filter="planificador"]:hover {
+  border-color: var(--accent-rm-border);
+}
+
+.hub-tab.is-rm.active,
+.hub-tab[data-hub-filter="posicoil"].active,
+.hub-tab[data-hub-filter="planificador"].active {
+  background: var(--accent-rm-soft);
+  border-color: var(--accent-rm);
+  color: var(--accent-rm-fg);
+}
+
+.hub-tab.is-rx:hover,
+.hub-tab[data-hub-filter="rx"]:hover {
+  border-color: var(--accent-teal-border);
+}
+
+.hub-tab.is-rx.active,
+.hub-tab[data-hub-filter="rx"].active {
+  background: var(--accent-teal-soft);
+  border-color: var(--accent-teal);
+  color: var(--accent-teal-fg);
+}
+
 .hub-worklist-list {
   display: flex;
   flex-direction: column;
@@ -2666,6 +2804,10 @@ a.hub-world-card:focus-visible {
 
 .hub-worklist-row.is-rm:hover {
   border-color: var(--accent-rm-border);
+}
+
+.hub-worklist-row.is-rx:hover {
+  border-color: var(--accent-teal-border);
 }
 
 .hub-worklist-row.is-next {
@@ -2870,12 +3012,22 @@ a.hub-world-card:focus-visible {
     padding: 8px;
   }
 
+  body.hub-standalone-page .service-hub-backdrop {
+    padding: 12px 10px 20px;
+  }
+
   .service-hub-card {
     width: 100%;
     max-width: 100%;
     max-height: 94vh;
     padding: 12px;
     gap: 10px;
+  }
+
+  body.hub-standalone-page .service-hub-card {
+    max-height: none;
+    padding: 14px;
+    gap: 12px;
   }
 
   .service-hub-header {
@@ -2970,6 +3122,15 @@ a.hub-world-card:focus-visible {
 
   .service-hub-card {
     padding: 10px;
+  }
+
+  body.hub-standalone-page .service-hub-backdrop {
+    padding: 8px 8px 16px;
+  }
+
+  body.hub-standalone-page .service-hub-card {
+    padding: 12px;
+    border-radius: var(--radius-lg);
   }
 
   .triplanar-grid {

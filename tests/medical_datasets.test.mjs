@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CT_CASES } from '../src/sim/CTCases.js';
-import { MRI_CASES } from '../src/sim/MRICases.js';
+import { CT_CASES } from '../tc/src/sim/CTCases.js';
+import { MRI_CASES } from '../rm/src/sim/MRICases.js';
 import {
   MRI_PLAN_CASES,
   preloadDefaultMRIDatasets,
@@ -13,12 +13,18 @@ import {
   hasCustomMRIPlaneImage,
   hasBuiltinMRIPlaneDataset,
   hasBuiltinMRIResultAtlas,
-} from '../src/sim/MRIPlannerRenderer.js';
+} from '../rm/src/sim/MRIPlannerRenderer.js';
 import {
   preloadDefaultScouts,
   hasUserCustomScout,
   getRealCTAxialImage,
-} from '../src/sim/ScoutRenderer.js';
+} from '../tc/src/sim/ScoutRenderer.js';
+import {
+  CT_SCOUT_ASSETS,
+  CT_AXIAL_ASSETS,
+  CT_ATTRIBUTIONS,
+  getCTDatasetInfo,
+} from '../tc/src/sim/CTDatasets.js';
 import {
   MRI_LOCALIZER_META,
   MRI_RESULT_ATLAS_META,
@@ -26,15 +32,12 @@ import {
   MRI_BODY2_RESULT_ATLAS_META,
   MRI_ANATOMY_DATASETS,
   POSICOIL_REFERENCE_MAP,
-  CT_SCOUT_ASSETS,
-  CT_AXIAL_ASSETS,
-  DATASET_ATTRIBUTIONS,
+  MRI_ATTRIBUTIONS,
   getMRILocalizerFrameRect,
   getMRIResultFrameRect,
-  getCTDatasetInfo,
   getMRIDatasetInfo,
   getPosiCoilReferenceInfo,
-} from '../src/sim/MedicalDatasets.js';
+} from '../rm/src/sim/MRIDatasets.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -51,7 +54,7 @@ function walkFiles(dirPath) {
   return out;
 }
 
-test('all referenced MRI (13 anatomies x 3 planes + 3 atlases) and CT dataset files exist on disk and exceed 2000 bytes', () => {
+test('all referenced MRI (13 anatomies x 3 planes + 3 atlases) and CT dataset files exist on disk under rm/ and tc/ and exceed 2000 bytes', () => {
   const anatomyKeys = Object.keys(MRI_ANATOMY_DATASETS);
   assert.deepEqual(
     anatomyKeys.sort(),
@@ -68,26 +71,36 @@ test('all referenced MRI (13 anatomies x 3 planes + 3 atlases) and CT dataset fi
   }
   assert.equal(mriLocalizerPaths.length, 39);
 
-  const allPaths = [
+  const rmPaths = [
     ...Object.values(MRI_LOCALIZER_META.sheets),
     ...mriLocalizerPaths,
     MRI_RESULT_ATLAS_META.src,
     MRI_BODY_RESULT_ATLAS_META.src,
     MRI_BODY2_RESULT_ATLAS_META.src,
+  ];
+  const tcPaths = [
     ...Object.values(CT_SCOUT_ASSETS),
     ...Object.values(CT_AXIAL_ASSETS),
   ];
 
-  assert.ok(allPaths.length >= 69);
-  for (const rel of allPaths) {
-    const abs = path.resolve(ROOT_DIR, rel);
-    assert.ok(fs.existsSync(abs), `Missing medical dataset asset: ${rel}`);
+  assert.ok(rmPaths.length + tcPaths.length >= 69);
+
+  for (const rel of rmPaths) {
+    const abs = path.resolve(ROOT_DIR, 'rm', rel);
+    assert.ok(fs.existsSync(abs), `Missing RM dataset asset: ${rel}`);
     const stat = fs.statSync(abs);
-    assert.ok(stat.size > 2000, `Asset unexpectedly small (${stat.size} bytes): ${rel}`);
+    assert.ok(stat.size > 2000, `RM asset unexpectedly small (${stat.size} bytes): ${rel}`);
+  }
+
+  for (const rel of tcPaths) {
+    const abs = path.resolve(ROOT_DIR, 'tc', rel);
+    assert.ok(fs.existsSync(abs), `Missing CT dataset asset: ${rel}`);
+    const stat = fs.statSync(abs);
+    assert.ok(stat.size > 2000, `CT asset unexpectedly small (${stat.size} bytes): ${rel}`);
   }
 });
 
-test('assets/ATTRIBUTION.md documents all open databases and total assets/ stays under 6.5 MB', () => {
+test('assets/ATTRIBUTION.md documents all open databases and combined tc/assets + rm/assets + ATTRIBUTION.md stays under 6.5 MB', () => {
   const attribPath = path.join(ROOT_DIR, 'assets', 'ATTRIBUTION.md');
   assert.ok(fs.existsSync(attribPath), 'assets/ATTRIBUTION.md must exist');
   const md = fs.readFileSync(attribPath, 'utf8');
@@ -109,14 +122,20 @@ test('assets/ATTRIBUTION.md documents all open databases and total assets/ stays
     'MRCP',
     'Breast MRI',
     'Fußes',
+    'tc/assets/',
+    'rm/assets/',
+    'rx/assets/',
   ]) {
     assert.ok(md.includes(required), `ATTRIBUTION.md should cite ${required}`);
   }
 
-  const assetsFiles = walkFiles(path.join(ROOT_DIR, 'assets'));
-  const totalBytes = assetsFiles.reduce((acc, f) => acc + fs.statSync(f).size, 0);
-  assert.ok(totalBytes < 6.5 * 1024 * 1024, `assets/ size (${totalBytes} B) exceeds 6.5 MB budget`);
-  assert.ok(DATASET_ATTRIBUTIONS.length >= 9);
+  const tcAssetsBytes = walkFiles(path.join(ROOT_DIR, 'tc', 'assets')).reduce((acc, f) => acc + fs.statSync(f).size, 0);
+  const rmAssetsBytes = walkFiles(path.join(ROOT_DIR, 'rm', 'assets')).reduce((acc, f) => acc + fs.statSync(f).size, 0);
+  const attribBytes = fs.statSync(attribPath).size;
+  const totalBytes = tcAssetsBytes + rmAssetsBytes + attribBytes;
+
+  assert.ok(totalBytes < 6.5 * 1024 * 1024, `Combined assets size (${totalBytes} B) exceeds 6.5 MB budget`);
+  assert.ok(CT_ATTRIBUTIONS.length + MRI_ATTRIBUTIONS.length >= 9);
 });
 
 test('every CT case has real axial and matching topogram scout assets', () => {

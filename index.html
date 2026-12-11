@@ -3,65 +3,62 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Simulador clínico 3D interactivo de Tomografía Computarizada (TC) y Resonancia Magnética 3.0T (RM): posicionamiento, antenas RF PosiCoil, planificación triplanar y dosimetría ALARA.">
+  <meta name="description" content="Sistema de Información Radiológica (RIS) del Hospital Clínico 3D: acceso unificado a Tomografía Computarizada (TC), Resonancia Magnética 3.0T (RM) y Sala Rayos X 3D.">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#0d131f">
-  <title>Hospital TC & RM 3.0T — Simulador Clínico 3D</title>
+  <title>Hospital TC, RM 3.0T &amp; Rayos X — Servicio de Imagenología (RIS)</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%230d131f'/><circle cx='16' cy='16' r='10' fill='none' stroke='%2338bdf8' stroke-width='2.4'/><path d='M16 11v10M11 16h10' stroke='%23e2f1ff' stroke-width='2.4' stroke-linecap='round'/></svg>">
+  <script>
+    (function () {
+      try {
+        if (!location.search) return;
+        var qs = new URLSearchParams(location.search);
+        var ala = String(qs.get('ala') || '').trim().toLowerCase();
+        var mundo = String(qs.get('mundo') || '').trim().toLowerCase();
+        var caso = qs.get('caso');
+        var step = qs.get('step');
+        var modo = qs.get('modo');
+        var risShift = qs.get('risShift');
+        var proj = qs.get('proj') || caso;
+
+        if (ala === 'rx' || mundo === 'rx') {
+          location.replace(
+            './rx/index.html?lang=es&from=hospital' +
+              (proj ? '&proj=' + encodeURIComponent(proj) : '') +
+              (risShift ? '&risShift=' + encodeURIComponent(risShift) : '')
+          );
+          return;
+        }
+
+        if (ala === 'rm' || ala === 'mri' || mundo === 'rm' || mundo === 'mri') {
+          var rmQs = new URLSearchParams();
+          if (caso) rmQs.set('caso', caso);
+          if (step) rmQs.set('step', step);
+          if (risShift) rmQs.set('risShift', risShift);
+          if (modo) rmQs.set('modo', modo);
+          rmQs.set('from', 'hospital');
+          location.replace('./rm/index.html?' + rmQs.toString());
+          return;
+        }
+
+        if (ala === 'tc' || ala === 'ct' || mundo === 'tc' || mundo === 'ct' || caso) {
+          var tcQs = new URLSearchParams();
+          if (caso) tcQs.set('caso', caso);
+          if (modo) tcQs.set('modo', modo);
+          if (risShift) tcQs.set('risShift', risShift);
+          tcQs.set('from', 'hospital');
+          location.replace('./tc/index.html?' + tcQs.toString());
+        }
+      } catch (_) {}
+    })();
+  </script>
   <link rel="stylesheet" href="./css/tokens.css">
   <link rel="stylesheet" href="./css/style.css">
   <link rel="stylesheet" href="./css/ui-plugins.css">
-  <script type="importmap">
-  {
-    "imports": {
-      "three": "./vendor/three/three.module.js",
-      "three/addons/": "./vendor/three/addons/"
-    }
-  }
-  </script>
 </head>
-<body>
-  <canvas id="game"></canvas>
-  <div id="ui-root">
-    <div id="hud"></div>
-  </div>
-  <div id="loading">
-    <div class="loading-box">
-      <div class="loading-emblem" aria-hidden="true">
-        <svg width="44" height="44" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="24" cy="24" r="18" opacity="0.35"/>
-          <circle cx="24" cy="24" r="11"/>
-          <path d="M24 2v7M24 39v7M2 24h7M39 24h7" opacity="0.65"/>
-          <path d="M24 19v10M19 24h10"/>
-        </svg>
-      </div>
-      <div class="loading-title">Hospital TC &amp; RM 3.0T</div>
-      <div class="loading-sub">SIMULADOR CLÍNICO DE IMAGENOLOGÍA 3D</div>
-      <div class="loading-bar"><div class="loading-fill"></div></div>
-      <div class="loading-msg">Preparando salas de Tomografía y Resonancia Magnética 3.0T…</div>
-    </div>
-  </div>
-  <script>
-    window.__mbError = function (msg) {
-      var l = document.getElementById('loading');
-      if (!l) return;
-      l.classList.remove('hidden', 'fade-out');
-      l.classList.add('error');
-      var m = l.querySelector('.loading-msg');
-      if (m) m.textContent = msg;
-    };
-    if (location.protocol === 'file:') {
-      window.addEventListener('DOMContentLoaded', function () {
-        window.__mbError('Abre el simulador con iniciar-simulador.bat (los navegadores bloquean módulos con doble clic).');
-      });
-    }
-    window.addEventListener('error', function (e) {
-      var l = document.getElementById('loading');
-      if (!l || l.classList.contains('hidden')) return;
-      window.__mbError('Error al cargar: ' + (e.message || 'revisa la consola (F12)'));
-    });
-  </script>
-  <script type="module" src="./src/main.js" onerror="__mbError('No se pudo cargar el simulador (¿falta vendor/three?). Revisa la consola (F12).')"></script>
+<body class="hub-standalone-page">
+  <div id="ui-root"></div>
+  <script type="module" src="./hub/src/HubApp.js"></script>
 </body>
 </html>
